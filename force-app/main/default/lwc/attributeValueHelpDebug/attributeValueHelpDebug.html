@@ -1,0 +1,41 @@
+<template>
+    <lightning-card title="Temporary Attribute Help Diagnostics" icon-name="utility:info">
+        <div class="slds-p-around_small">
+            <p class="slds-text-color_weak">
+                Data Manager updates received: {updateCount}
+            </p>
+
+            <template lwc:if={loadError}>
+                <p class="slds-text-color_error slds-m-top_small">{loadError}</p>
+            </template>
+
+            <template lwc:if={hasRows}>
+                <ul class="slds-list_vertical slds-has-dividers_top-space">
+                    <template for:each={rows} for:item="row">
+                        <li key={row.key} class="slds-p-vertical_x-small">
+                            <p><strong>{row.attribute}</strong>: {row.value}</p>
+                            <template lwc:if={row.helpText}>
+                                <lightning-formatted-rich-text
+                                    value={row.helpText}
+                                ></lightning-formatted-rich-text>
+                            </template>
+                            <template lwc:else>
+                                <p class="slds-text-color_weak">No help text is populated for this value.</p>
+                            </template>
+                        </li>
+                    </template>
+                </ul>
+            </template>
+            <template lwc:elseif={hasReceivedData}>
+                <p class="slds-text-color_weak slds-m-top_small">
+                    Data Manager output arrived, but no selected picklist-value IDs were found.
+                </p>
+            </template>
+            <template lwc:else>
+                <p class="slds-text-color_weak slds-m-top_small">
+                    Waiting for selected picklist attributes from Data Manager.
+                </p>
+            </template>
+        </div>
+    </lightning-card>
+</template>

@@ -1,0 +1,39 @@
+<template>
+    <div class={runtimeClass} style={viewStyle}>
+        <div class="cfg-mark cfg-mark_top" aria-hidden="true"></div>
+        <div class="cfg-mark cfg-mark_bottom" aria-hidden="true"></div>
+        <div lwc:if={showProbe} class="cfg-mark cfg-mark_end" aria-hidden="true"></div>
+        <div class="cfg-body">
+        <template lwc:if={showMessages}>
+            <div class="cfg-msgs">
+                <template for:each={messageRows} for:item="m">
+                    <div key={m.key} class={m.cls} role="alert">
+                        <lightning-icon icon-name={m.icon} size="x-small" variant="inverse" class="slds-m-right_x-small"></lightning-icon>
+                        <h2>{m.text}</h2>
+                    </div>
+                </template>
+            </div>
+        </template>
+        <template lwc:if={layoutError}>
+            <p class="slds-text-color_error slds-m-bottom_small">Layout could not be loaded: {layoutError}. Showing the default layout.</p>
+        </template>
+        <div oncfgchange={handleChange} oncfgaction={handleAction}>
+            <c-cfg-layout-renderer layout={layoutRef} model={modelRef} mode="runtime" disabled={disabled}></c-cfg-layout-renderer>
+        </div>
+        </div>
+        <template lwc:if={showFooter}>
+            <div class="cfg-footer">
+                <div class="cfg-footer__status" aria-live="polite">
+                    <template lwc:if={busy}>
+                        <span class="cfg-footer__spinner"><lightning-spinner alternative-text={busyLabel} size="small" variant="brand"></lightning-spinner></span>
+                        <span class="slds-text-color_weak">{busyLabel}</span>
+                    </template>
+                    <template lwc:elseif={hasErrors}>
+                        <span class="slds-text-color_error">Resolve the errors above before saving.</span>
+                    </template>
+                </div>
+                <lightning-button lwc:if={showSave} variant="brand" label={saveLabel} disabled={saveDisabled} onclick={handleSave}></lightning-button>
+            </div>
+        </template>
+    </div>
+</template>

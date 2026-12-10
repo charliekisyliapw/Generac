@@ -1,0 +1,25 @@
+:host { display: block; }
+.cfg-runtime { position: relative; }
+.cfg-msgs { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .75rem; }
+.cfg-msg { justify-content: flex-start; text-align: left; border-radius: .25rem; }
+.cfg-msg_info { background: #0176d3; }
+.cfg-footer { position: sticky; bottom: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 3.5rem; padding: .625rem 1rem; margin-top: .75rem; background: var(--slds-g-color-neutral-base-100, #fff); border-top: 1px solid var(--slds-g-color-border-base-1, #e5e5e5); box-shadow: 0 -2px 6px rgba(0, 0, 0, .06); }
+.cfg-footer__status { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.cfg-footer__spinner { position: relative; display: inline-block; width: 1.5rem; height: 1.5rem; }
+
+/* Sized to the visible area of the modal/page: the body scrolls, the footer stays put. */
+.cfg-runtime_contained { display: flex; flex-direction: column; }
+.cfg-runtime_contained .cfg-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: .75rem; }
+.cfg-runtime_contained .cfg-footer { position: static; flex: none; margin-top: 0; }
+/* Paint the footer's background and top rule out to the edges of the modal (and down over its
+   bottom padding) without changing layout: shadows don't create scroll overflow, and the modal
+   clips them at its edges. */
+/* Each shadow is pushed down by the same amount as its spread, so it grows sideways and
+   downward but its top edge stays at (or just above) the footer's top: white fill, then a 1px
+   rule, then a soft shadow fading upward. */
+.cfg-footer { box-shadow: 0 100vmax 0 100vmax var(--slds-g-color-neutral-base-100, #fff), 0 calc(100vmax - 1px) 0 100vmax var(--slds-g-color-border-base-1, #c9c9c9), 0 calc(100vmax - 3px) 10px 100vmax rgba(0, 0, 0, .12); clip-path: inset(-16px -100vmax -100vmax -100vmax); border-top: 0; }
+/* Invisible markers used to measure the visible area (see measureViewport). */
+.cfg-mark { position: absolute; left: 0; width: 1px; height: 1px; visibility: hidden; pointer-events: none; }
+.cfg-mark_top { top: -10000px; }
+.cfg-mark_bottom { top: calc(100% - 1px); }
+.cfg-mark_end { top: 300vh; }
