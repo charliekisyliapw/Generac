@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LightningComponentBundle xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>66.0</apiVersion>
+    <isExposed>true</isExposed>
+    <masterLabel>Custom Layout Configurator</masterLabel>
+    <description>Renders a Cfg_Layout__c layout for the product being configured, using the RCA Data Manager outputs. Changes go to RCA through the configurator message channel.</description>
+    <targets>
+        <target>lightning__FlowScreen</target>
+    </targets>
+    <targetConfigs>
+        <targetConfig targets="lightning__FlowScreen">
+            <property name="transactionLineId" type="String" label="transactionLineId" role="inputOnly" />
+            <property name="currentTransactionLineId" type="String" label="currentTransactionLineId" role="inputOnly" />
+            <property name="transactionId" type="String" label="transactionId" role="inputOnly" />
+            <property name="addedNodes" type="apex://ProductConfig.SalesTransactionItem[]" label="addedNodes" role="inputOnly" />
+            <property name="parentName" type="String" label="parentName" role="inputOnly" />
+            <property name="origin" type="String" label="origin" role="inputOnly" />
+            <property name="messages" type="apex://ProductConfig.Message[]" label="messages" role="inputOnly" />
+            <property name="optionGroups" type="apex://ProductConfig.OptionGroup[]" label="optionGroups" role="inputOnly" />
+            <property name="summary" type="apex://ProductConfig.PricingSummary" label="summary" role="inputOnly" />
+            <property name="attributeCategories" type="apex://ProductConfig.AttributeCategory[]" label="attributeCategories" role="inputOnly" />
+            <property name="header" type="apex://ProductConfig.Product" label="header" role="inputOnly" />
+            <property name="navigationRoute" type="apex://ProductConfig.NavigationInfo[]" label="navigationRoute" role="inputOnly" />
+            <property name="currencyCode" type="String" label="currencyCode" role="inputOnly" />
+            <property name="transactionRecord" type="apex://ProductConfig.TransactionRecord" label="transactionRecord" role="inputOnly" />
+            <property name="isDesignTime" type="Boolean" label="isDesignTime" role="inputOnly" />
+            <property name="headerTitle" type="String" label="headerTitle" role="inputOnly" />
+            <property name="isConfiguratorDisabled" type="Boolean" label="isConfiguratorDisabled" role="inputOnly" />
+            <property name="isApiInProgress" type="Boolean" label="isApiInProgress" role="inputOnly" />
+            <property name="salesTransactionItems" type="apex://ProductConfig.SalesTransactionItem[]" label="salesTransactionItems" role="inputOnly" />
+            <property name="contextId" type="String" label="contextId" role="inputOnly" />
+            <property name="layoutId" type="String" label="Layout Id (optional override)" role="inputOnly" />
+            <property name="linkedResultsJson" type="String" label="Linked product results (JSON)" role="outputOnly" />
+            <property name="saveRequested" type="Boolean" label="Save requested" role="outputOnly" />
+        </targetConfig>
+    </targetConfigs>
+</LightningComponentBundle>
