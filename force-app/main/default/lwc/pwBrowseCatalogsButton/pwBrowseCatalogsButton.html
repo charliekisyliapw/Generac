@@ -1,0 +1,12 @@
+<template>
+    <lightning-button
+        label="Browse Catalogs 2"
+        onclick={openCatalog}
+        disabled={disabled}>
+    </lightning-button>
+    <template lwc:if={errorMessage}>
+        <div class="slds-text-color_error slds-m-top_x-small" role="alert">
+            {errorMessage}
+        </div>
+    </template>
+</template>
