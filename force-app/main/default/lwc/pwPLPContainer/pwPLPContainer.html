@@ -1,0 +1,171 @@
+<template>
+    <template lwc:if={isConfiguring}>
+        <section class="configurator" aria-labelledby="configurator-title">
+            <header class="configurator-heading">
+                <button type="button" class="back-button" data-id="back-to-catalog"
+                    onclick={handleBackToCatalog}>
+                    <lightning-icon icon-name="utility:back" size="x-small" alternative-text="">
+                    </lightning-icon>
+                    Back to catalog
+                </button>
+                <h1 id="configurator-title">Configure {configuringProduct.name}</h1>
+            </header>
+            <template lwc:if={configuratorError}>
+                <div class="error" role="alert">{configuratorError}</div>
+            </template>
+            <lightning-flow
+                flow-api-name={configuratorFlow}
+                flow-input-variables={configuratorInputs}
+                flow-finish-behavior="NONE"
+                onstatuschange={handleConfiguratorStatus}>
+            </lightning-flow>
+        </section>
+    </template>
+    <section class="catalog" aria-label="Custom product catalog" hidden={isConfiguring}>
+        <header class="catalog-heading">
+            <div>
+                <p class="eyebrow">PRODUCT DISCOVERY</p>
+                <h1>Products</h1>
+                <p class="subtitle">Find the right product for your customer.</p>
+            </div>
+            <button type="button" class="guided-toggle" aria-expanded={guidedOpen}
+                aria-controls="guided-panel" onclick={handleGuidedToggle}>
+                <lightning-icon icon-name={guidedToggleIcon} size="x-small" alternative-text="">
+                </lightning-icon>
+                {guidedToggleLabel}
+            </button>
+        </header>
+        <p class="scope-note">
+            Browsing only. Products shown are not filtered for quote eligibility or pricing.
+        </p>
+        <div class={layoutClass}>
+            <aside id="guided-panel" class="guided-panel" hidden={guidedHidden}
+                aria-labelledby="guided-title">
+                <div class="guided-heading">
+                    <p class="guided-eyebrow">PERSONALIZE YOUR SEARCH</p>
+                    <h2 id="guided-title">Guided Selling</h2>
+                    <p>Use questions to help narrow down the right products.</p>
+                </div>
+                <div class="guided-body">
+                    <div class="guided-empty">
+                        <lightning-icon icon-name="utility:questions_and_answers" size="small"
+                            alternative-text="">
+                        </lightning-icon>
+                        <p class="guided-empty-title">Questions will appear here</p>
+                        <p>Guided selling is not connected yet. You can still browse products.</p>
+                    </div>
+                </div>
+            </aside>
+            <section class="results" aria-label="Product results">
+                <div class="toolbar">
+                    <div class="search">
+                        <lightning-input
+                            type="search"
+                            label="Search products by name"
+                            placeholder="Search products"
+                            maxlength="100"
+                            value={searchTerm}
+                            onchange={handleSearch}>
+                        </lightning-input>
+                    </div>
+                    <div class="filter">
+                        <lightning-combobox
+                            label="Catalog"
+                            value={selectedCatalog}
+                            options={catalogOptions}
+                            onchange={handleCatalogChange}>
+                        </lightning-combobox>
+                    </div>
+                    <div class="filter">
+                        <lightning-combobox
+                            data-id="category-filter"
+                            label="Category"
+                            value={categoryValue}
+                            options={categoryOptions}
+                            onchange={handleCategoryChange}>
+                        </lightning-combobox>
+                    </div>
+                </div>
+                <div class="results-heading">
+                    <h2>{selectedCategoryLabel}</h2>
+                    <p aria-live="polite" aria-atomic="true">{resultAnnouncement}</p>
+                </div>
+                <template lwc:if={error}>
+                    <div class="error" role="alert">{error}</div>
+                </template>
+                <template lwc:if={configureError}>
+                    <div class="error" role="alert">{configureError}</div>
+                </template>
+                <template lwc:if={configuratorNotice}>
+                    <div class="notice" role="status">{configuratorNotice}</div>
+                </template>
+                <template lwc:if={loading}>
+                    <div class="loading" role="status">
+                        <lightning-spinner alternative-text="Loading products" size="small"></lightning-spinner>
+                    </div>
+                </template>
+                <template lwc:if={showNoCatalogs}>
+                    <p class="empty">No product catalogs are available.</p>
+                </template>
+                <template lwc:if={showEmpty}>
+                    <p class="empty">No products match this selection.</p>
+                </template>
+                <template lwc:if={hasProducts}>
+                    <ul class="product-grid">
+                        <template for:each={productCards} for:item="product">
+                            <li key={product.id}>
+                                <article class="product-card">
+                                    <div class="product-image">
+                                        <template lwc:if={product.image}>
+                                            <img src={product.image} alt="" data-id={product.id}
+                                                onerror={handleImageError} />
+                                        </template>
+                                        <template lwc:else>
+                                            <lightning-icon icon-name="standard:product"
+                                                alternative-text="No product image available"
+                                                size="large">
+                                            </lightning-icon>
+                                        </template>
+                                    </div>
+                                    <div class="product-details">
+                                        <h3>{product.name}</h3>
+                                        <template lwc:if={product.description}>
+                                            <p>{product.description}</p>
+                                        </template>
+                                        <template lwc:else>
+                                            <p class="missing-description">No description available.</p>
+                                        </template>
+                                    </div>
+                                    <template lwc:if={product.configurable}>
+                                        <div class="product-actions">
+                                            <button type="button" class="configure-button"
+                                                data-id={product.id}
+                                                aria-label={product.configureLabel}
+                                                aria-busy={product.launching}
+                                                disabled={product.configureDisabled}
+                                                onclick={handleConfigure}>
+                                                <template lwc:if={product.launching}>
+                                                    <lightning-spinner alternative-text="Opening configurator"
+                                                        size="x-small" variant="inverse">
+                                                    </lightning-spinner>
+                                                </template>
+                                                Configure
+                                            </button>
+                                        </div>
+                                    </template>
+                                </article>
+                            </li>
+                        </template>
+                    </ul>
+                    <template lwc:if={hasMore}>
+                        <div class="load-more">
+                            <lightning-button label="Load more products" onclick={handleLoadMore}
+                                disabled={loading}>
+                            </lightning-button>
+                        </div>
+                    </template>
+                </template>
+            </section>
+        </div>
+    </section>
+</template>

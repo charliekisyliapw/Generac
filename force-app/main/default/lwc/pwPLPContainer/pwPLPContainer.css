@@ -1,0 +1,369 @@
+:host {
+    display: block;
+}
+
+.catalog {
+    background: #f4f8fa;
+    color: #17252f;
+    min-height: 36rem;
+    padding: 1.75rem;
+}
+
+.catalog-heading {
+    align-items: center;
+    display: flex;
+    gap: 1.5rem;
+    justify-content: space-between;
+}
+
+.eyebrow {
+    color: #416578;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+}
+
+h1 {
+    font-size: 1.9rem;
+    font-weight: 700;
+    line-height: 1.25;
+}
+
+.subtitle,
+.scope-note {
+    color: #526570;
+}
+
+.scope-note {
+    font-size: 0.8rem;
+    margin: 0.65rem 0 1.5rem;
+}
+
+.guided-toggle {
+    align-items: center;
+    background: #fff;
+    border: 1px solid #c8d9e1;
+    border-radius: 0.5rem;
+    color: #173c50;
+    cursor: pointer;
+    display: inline-flex;
+    flex-shrink: 0;
+    font-size: 0.8125rem;
+    font-weight: 700;
+    gap: 0.4rem;
+    min-height: 2.5rem;
+    padding: 0.5rem 0.85rem;
+}
+
+.guided-toggle:hover {
+    background: #e8f2f6;
+}
+
+.guided-toggle:focus-visible {
+    outline: 2px solid #0176d3;
+    outline-offset: 2px;
+}
+
+.catalog-layout {
+    align-items: start;
+    display: grid;
+    gap: 1.5rem;
+    grid-template-columns: minmax(15rem, 18rem) minmax(0, 1fr);
+}
+
+.catalog-layout_collapsed {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.guided-panel {
+    background: #fff;
+    border: 1px solid #dce8ed;
+    border-radius: 0.75rem;
+    overflow: hidden;
+}
+
+.guided-panel[hidden] {
+    display: none;
+}
+
+.guided-heading {
+    background: #173c50;
+    color: #fff;
+    padding: 1.25rem;
+}
+
+.guided-eyebrow {
+    color: #cfdee5;
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+}
+
+.guided-heading h2 {
+    font-size: 1.15rem;
+    font-weight: 700;
+    margin: 0.35rem 0;
+}
+
+.guided-heading p:last-child {
+    color: #e1edf2;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+}
+
+.guided-body {
+    padding: 1rem;
+}
+
+.guided-empty {
+    background: #f5f9fb;
+    border: 1px dashed #c6d9e2;
+    border-radius: 0.6rem;
+    color: #526570;
+    line-height: 1.5;
+    min-height: 10rem;
+    padding: 1.2rem;
+}
+
+.guided-empty lightning-icon {
+    --slds-c-icon-color-foreground-default: #416b7d;
+}
+
+.guided-empty-title {
+    color: #173c50;
+    font-weight: 700;
+    margin: 0.75rem 0 0.3rem;
+}
+
+.toolbar {
+    align-items: end;
+    background: #fff;
+    border: 1px solid #dce8ed;
+    border-radius: 0.75rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.875rem;
+    padding: 1rem;
+}
+
+.search {
+    flex: 2 1 16rem;
+    min-width: 0;
+}
+
+.filter {
+    flex: 1 1 12rem;
+    min-width: 0;
+}
+
+.results-heading {
+    align-items: baseline;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    justify-content: space-between;
+    margin: 1.35rem 0 0.9rem;
+}
+
+.results-heading h2 {
+    font-size: 1.05rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.results-heading p {
+    color: #526570;
+    font-size: 0.8125rem;
+}
+
+.product-grid {
+    display: grid;
+    gap: 1.1rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+
+.product-card {
+    background: #fff;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid #dce8ed;
+    border-radius: 0.75rem;
+    box-shadow: 0 0.2rem 0.8rem rgba(23, 60, 80, 0.04);
+    height: 100%;
+    overflow: hidden;
+}
+
+.product-image {
+    align-items: center;
+    background: #fff;
+    border-bottom: 1px solid #e8eff2;
+    display: flex;
+    height: 13rem;
+    justify-content: center;
+    padding: 1rem;
+}
+
+.product-image img {
+    height: 100%;
+    max-width: 100%;
+    object-fit: contain;
+}
+
+.product-details {
+    flex: 1;
+    padding: 1.1rem 1.2rem 1.3rem;
+}
+
+.product-actions {
+    padding: 0 1.2rem 1.2rem;
+}
+
+.configure-button {
+    align-items: center;
+    background: #0176d3;
+    border: 1px solid #0176d3;
+    border-radius: 0.5rem;
+    color: #fff;
+    cursor: pointer;
+    display: inline-flex;
+    font-size: 0.8125rem;
+    font-weight: 700;
+    gap: 0.5rem;
+    justify-content: center;
+    min-height: 2.25rem;
+    padding: 0 1rem;
+    position: relative;
+    width: 100%;
+}
+
+.configure-button:hover:not(:disabled) {
+    background: #014486;
+    border-color: #014486;
+}
+
+.configure-button:disabled {
+    background: #c9c9c9;
+    border-color: #c9c9c9;
+    color: #3e3e3c;
+    cursor: not-allowed;
+}
+
+.configure-button lightning-spinner {
+    position: static;
+}
+
+.configure-button:focus-visible,
+.back-button:focus-visible {
+    outline: 2px solid #0176d3;
+    outline-offset: 2px;
+}
+
+.configurator {
+    background: #f4f8fa;
+    color: #17252f;
+    min-height: 36rem;
+    padding: 1.75rem;
+}
+
+.configurator-heading {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem 1.5rem;
+    margin-bottom: 1.25rem;
+}
+
+.configurator-heading h1 {
+    font-size: 1.5rem;
+    overflow-wrap: anywhere;
+}
+
+.back-button {
+    align-items: center;
+    background: #fff;
+    border: 1px solid #c8d9e1;
+    border-radius: 0.5rem;
+    color: #173c50;
+    cursor: pointer;
+    display: inline-flex;
+    font-size: 0.8125rem;
+    font-weight: 700;
+    gap: 0.5rem;
+    min-height: 2.25rem;
+    padding: 0 0.9rem;
+}
+
+.back-button:hover {
+    background: #e8f2f6;
+}
+
+.notice {
+    background: #fff;
+    border-left: 4px solid #2e844a;
+    border-radius: 0.5rem;
+    color: #194e31;
+    margin-bottom: 1rem;
+    padding: 1rem;
+}
+
+.product-details h3 {
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.product-details p {
+    color: #526570;
+    line-height: 1.45;
+    margin-top: 0.5rem;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+}
+
+.missing-description {
+    font-style: italic;
+}
+
+.empty,
+.error {
+    background: #fff;
+    border-radius: 0.5rem;
+    padding: 1rem;
+}
+
+.error {
+    border-left: 4px solid #ba0517;
+    color: #8e030f;
+    margin-bottom: 1rem;
+}
+
+.loading {
+    min-height: 3rem;
+    position: relative;
+}
+
+.load-more {
+    padding: 1.25rem 0;
+    text-align: center;
+}
+
+@media (max-width: 48rem) {
+    .catalog {
+        padding: 1rem;
+    }
+
+    .catalog-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .guided-empty {
+        min-height: 0;
+    }
+
+    .catalog-heading {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 1rem;
+    }
+}

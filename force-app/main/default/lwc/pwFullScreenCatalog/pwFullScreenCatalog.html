@@ -5,11 +5,33 @@
         </div>
     </template>
     <template lwc:if={flowInputVariables}>
-        <lightning-flow
-            flow-api-name="revenue_products__DiscoverProducts"
-            flow-input-variables={flowInputVariables}
-            flow-finish-behavior="NONE"
-            onstatuschange={handleStatusChange}>
-        </lightning-flow>
+        <div class="slds-p-around_medium">
+            <lightning-radio-group
+                label="Catalog experience"
+                name="catalogExperience"
+                options={viewOptions}
+                value={selectedView}
+                type="button"
+                onchange={handleViewChange}>
+            </lightning-radio-group>
+        </div>
+        <div hidden={isCustom}>
+            <template lwc:if={flowError}>
+                <div class="slds-notify slds-notify_alert slds-alert_error" role="alert">
+                    {flowError}
+                </div>
+            </template>
+            <lightning-flow
+                flow-api-name="revenue_products__DiscoverProducts"
+                flow-input-variables={flowInputVariables}
+                flow-finish-behavior="NONE"
+                onstatuschange={handleStatusChange}>
+            </lightning-flow>
+        </div>
+        <template lwc:if={customInitialized}>
+            <div hidden={isStandard}>
+                <c-pw-p-l-p-container quote-id={quoteId}></c-pw-p-l-p-container>
+            </div>
+        </template>
     </template>
 </template>

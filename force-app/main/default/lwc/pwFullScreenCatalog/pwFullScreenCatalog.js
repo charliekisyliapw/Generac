@@ -4,7 +4,23 @@ import { CurrentPageReference } from 'lightning/navigation';
 export default class PwFullScreenCatalog extends LightningElement {
     flowInputVariables;
     errorMessage;
+    flowError;
     quoteId;
+    selectedView = 'standard';
+    customInitialized = false;
+
+    viewOptions = [
+        { label: 'Standard', value: 'standard' },
+        { label: 'Custom', value: 'custom' }
+    ];
+
+    get isCustom() {
+        return this.selectedView === 'custom';
+    }
+
+    get isStandard() {
+        return !this.isCustom;
+    }
 
     @wire(CurrentPageReference)
     setPageReference(pageReference) {
@@ -19,6 +35,7 @@ export default class PwFullScreenCatalog extends LightningElement {
         if (quoteId !== this.quoteId) {
             this.quoteId = quoteId;
             this.errorMessage = undefined;
+            this.flowError = undefined;
             this.flowInputVariables = [
                 { name: 'recordId', type: 'String', value: quoteId },
                 { name: 'objectApiName', type: 'String', value: 'Quote' }
@@ -26,9 +43,16 @@ export default class PwFullScreenCatalog extends LightningElement {
         }
     }
 
+    handleViewChange(event) {
+        this.selectedView = event.detail.value;
+        if (this.isCustom) {
+            this.customInitialized = true;
+        }
+    }
+
     handleStatusChange(event) {
         if (event.detail.status === 'ERROR') {
-            this.errorMessage = 'The Discover Products flow could not be started or completed. Contact your Salesforce administrator.';
+            this.flowError = 'The Discover Products flow could not be started or completed. Contact your Salesforce administrator.';
         }
     }
 }
