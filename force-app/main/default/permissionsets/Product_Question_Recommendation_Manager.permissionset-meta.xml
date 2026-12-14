@@ -2,6 +2,11 @@
 <PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
     <fieldPermissions>
         <editable>true</editable>
+        <field>ProductQuestionRecommendation__c.Assign_Answer_To_Attribute__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
         <field>ProductQuestionRecommendation__c.AttributePicklistValue__c</field>
         <readable>true</readable>
     </fieldPermissions>

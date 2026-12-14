@@ -5,6 +5,7 @@ import getCatalogs from '@salesforce/apex/PwPLPController.getCatalogs';
 import getCategories from '@salesforce/apex/PwPLPController.getCategories';
 import getProducts from '@salesforce/apex/PwPLPController.getProducts';
 import getConfiguratorContext from '@salesforce/apex/PwPLPController.getConfiguratorContext';
+import getGuidedAttributeDefaults from '@salesforce/apex/PwPLPController.getGuidedAttributeDefaults';
 import saveConfiguration from '@salesforce/apex/PwPLPController.saveConfiguration';
 import getGuidedQuestions from '@salesforce/apex/PwPLPController.getGuidedQuestions';
 import getQuoteLines from '@salesforce/apex/PwPLPController.getQuoteLines';
@@ -13,6 +14,7 @@ jest.mock('@salesforce/apex/PwPLPController.getCatalogs', () => ({ default: jest
 jest.mock('@salesforce/apex/PwPLPController.getCategories', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/PwPLPController.getProducts', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/PwPLPController.getConfiguratorContext', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/PwPLPController.getGuidedAttributeDefaults', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/PwPLPController.saveConfiguration', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/PwPLPController.getGuidedQuestions', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/PwPLPController.getQuoteLines', () => ({ default: jest.fn() }), { virtual: true });
@@ -60,6 +62,8 @@ describe('c-pw-p-l-p-container', () => {
         getProducts.mockResolvedValue([]);
         getGuidedQuestions.mockReset();
         getGuidedQuestions.mockResolvedValue([]);
+        getGuidedAttributeDefaults.mockReset();
+        getGuidedAttributeDefaults.mockResolvedValue([]);
         getQuoteLines.mockReset();
         getQuoteLines.mockResolvedValue({ lines: [], totalPrice: 0, currencyCode: 'USD' });
     });
@@ -438,12 +442,6 @@ describe('c-pw-p-l-p-container', () => {
             explainabilityEnabled: false,
             userContext: null
         };
-        let log;
-
-        beforeEach(() => {
-            log = jest.spyOn(console, 'log').mockImplementation(() => {});
-        });
-
         afterEach(() => {
             jest.restoreAllMocks();
         });
@@ -475,6 +473,53 @@ describe('c-pw-p-l-p-container', () => {
             expect(element.shadowRoot.querySelector('.configure-button').disabled).toBe(true);
         });
 
+        it('resolves answers through PQR assignments and scopes defaults to the new root', async () => {
+            getGuidedQuestions.mockResolvedValue([
+                { id: 'voltage', developerName: 'Whatistherequiredvoltage', dataType: 'Multiselect', options: ['120/240 V, three-phase', '120/208 V, three-phase'] }
+            ]);
+            getConfiguratorContext.mockResolvedValue(context);
+            const defaults = [{ attributeId: 'voltage-attribute', picklistValueId: 'three-phase', value: '120/240_3PH' }];
+            getGuidedAttributeDefaults.mockResolvedValue(defaults);
+            saveConfiguration.mockResolvedValue(null);
+            const element = await mount();
+            element.shadowRoot.querySelector('[data-question-id="voltage"]')
+                .dispatchEvent(new CustomEvent('change', { detail: { value: ['120/240 V, three-phase', '120/208 V, three-phase'] } }));
+            await flush();
+            element.shadowRoot.querySelector('.configure-button').click();
+            await flush();
+            const flow = element.shadowRoot.querySelector('lightning-flow');
+            expect(flow.flowInputVariables).toEqual([
+                { name: 'configuratorContext', type: 'Apex', value: context },
+                { name: 'GuidedSellingResponses', type: 'String', value: JSON.stringify({ rootId: 'ref_1', defaults }) }
+            ]);
+            expect(getGuidedAttributeDefaults).toHaveBeenCalledWith({
+                productId: 'bundle',
+                answersJson: '{"voltage":["120/240 V, three-phase","120/208 V, three-phase"]}'
+            });
+            flow.dispatchEvent(new CustomEvent('save', {
+                detail: { transactionContextId: 'live', transactionContext: { SalesTransaction: [{ id: '0Q0000000000001' }] } }
+            }));
+            await flush();
+            expect(saveConfiguration).toHaveBeenCalledWith({
+                quoteId: '0Q0000000000001', contextId: 'live', rootReference: 'ref_1'
+            });
+        });
+
+        it('shows mapping errors before opening the flow', async () => {
+            getGuidedAttributeDefaults.mockRejectedValue({ body: { message: 'No matching attribute assignment.' } });
+            getGuidedQuestions.mockResolvedValue([
+                { id: 'voltage', developerName: 'Whatistherequiredvoltage', dataType: 'Multiselect', options: ['120/240 V, three-phase'] }
+            ]);
+            const element = await mount();
+            element.shadowRoot.querySelector('[data-question-id="voltage"]')
+                .dispatchEvent(new CustomEvent('change', { detail: { value: ['Unknown'] } }));
+            await flush();
+            element.shadowRoot.querySelector('.configure-button').click();
+            await flush();
+            expect(getConfiguratorContext).not.toHaveBeenCalled();
+            expect(element.shadowRoot.textContent).toContain('No matching attribute assignment.');
+        });
+
         it('launches the configurator flow once and preserves catalog state on return', async () => {
             let resolveContext;
             getConfiguratorContext.mockImplementation(() => new Promise((resolve) => { resolveContext = resolve; }));
@@ -496,8 +541,6 @@ describe('c-pw-p-l-p-container', () => {
 
             resolveContext(context);
             await flush();
-            expect(log).toHaveBeenCalledWith('[Configure] Context request succeeded.');
-            expect(log).toHaveBeenCalledWith('[Configure] Flow view rendered; lightning-flow present:', true);
             const flow = element.shadowRoot.querySelector('lightning-flow');
             expect(flow.flowApiName).toBe('Cfg_Custom_Configurator_Flow');
             expect(flow.flowInputVariables).toEqual([{ name: 'configuratorContext', type: 'Apex', value: context }]);
@@ -525,6 +568,7 @@ describe('c-pw-p-l-p-container', () => {
                 .mockImplementationOnce(() => new Promise((resolve) => { resolveNew = resolve; }));
             const element = await mount();
             element.shadowRoot.querySelector('.configure-button').click();
+            await flush();
             document.body.removeChild(element);
             document.body.appendChild(element);
             await flush();
@@ -551,7 +595,6 @@ describe('c-pw-p-l-p-container', () => {
             const flow = element.shadowRoot.querySelector('lightning-flow');
             flow.dispatchEvent(new CustomEvent('statuschange', { detail: { status: 'ERROR' } }));
             await flush();
-            expect(log).toHaveBeenCalledWith('[Configure] Flow status:', 'ERROR');
             expect(element.shadowRoot.querySelector('.configurator [role="alert"]').textContent)
                 .toContain('could not be started or completed');
 

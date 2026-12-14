@@ -78,6 +78,44 @@ Repeated save events in the same session are ignored. If a save cannot be confir
 starting another session; refreshing or reopening is not an idempotency guard.
 Back to catalog returns with its filters, search, and loaded products intact.
 
+Guided attribute defaulting uses active `ProductQuestionRecommendation__c`
+records with **Assign answer to attribute** (`Assign_Answer_To_Attribute__c`)
+checked. The checkbox defaults to false, so existing recommendations remain
+filtering-only. Configure resolves answers by question ID for the selected
+product, independently of **Do Not Filter Products**, and passes the resolved
+defaults through the Flow's `GuidedSellingResponses` text input. No question,
+attribute developer name, or org ID is hardcoded in the handoff.
+
+For voltage, create an active PQR for each supported answer on each applicable
+product: choose **What is the required voltage?**, the product's voltage
+attribute, and its corresponding **Attribute Picklist Value**; enter the exact
+guided answer label in **Question Answer Value** and check **Assign answer to
+attribute**. For example, map `120/240 V, three-phase` to the choice with stored
+value `120/240_3PH`. Use **Exact**, not **Minimum kW**. Numeric mappings assign
+the numeric answer directly. Multiselect questions use the first selected value
+in the control's returned array. Unanswered questions leave initial defaults
+unchanged; conflicting mappings and unmatched answered questions report errors.
+
+The configurator waits for the matching new root and runtime attribute choices,
+then sends the real picklist value ID or numeric value once through the same
+`AttributeField` LMS path as manual edits. Manual edits, including those made
+before initialization finishes, and existing quote-line selections are preserved.
+Only actionable errors are displayed; troubleshooting logs and technical success
+notes have been removed. Save retains its normal validation/loading behavior.
+This does not publish answer fields to STI or require a custom context field.
+
+Deploy the new PQR checkbox and validation rule, updated controller and tests,
+both LWC bundles, Flow input mapping, PQR layout, and both permission sets
+(`Product_Catalog_Tab_Access` and `Product_Question_Recommendation_Manager`)
+together. Standard metadata field access remains required for user-mode queries.
+Then create/check the applicable mappings; the previous voltage-specific
+defaulting is replaced and will not run without them. Local LWC tests cover
+defaulting and the existing save path. The complete feature was deployed to
+`generac-rcatest` with 14 passing Apex tests and 75.18% controller coverage.
+The checkbox was verified in the org, but no active assignment mappings were
+enabled at deployment. A live check of the displayed attribute, saved line
+attribute, and reopening is still required after enabling the mappings.
+
 Deploy `PwPLPController`, `pwPLPContainer`, and the updated
 `pwFullScreenCatalog` bundle and Product Catalog Tab Access permission set
 together. Users need Apex class access and read access to ProductCatalog,

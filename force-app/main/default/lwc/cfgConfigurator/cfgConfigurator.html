@@ -4,6 +4,9 @@
         <div class="cfg-mark cfg-mark_bottom" aria-hidden="true"></div>
         <div lwc:if={showProbe} class="cfg-mark cfg-mark_end" aria-hidden="true"></div>
         <div class="cfg-body">
+        <template lwc:if={guidedDefaultsError}>
+            <p class="slds-text-color_error" role="alert">{guidedDefaultsError}</p>
+        </template>
         <template lwc:if={showMessages}>
             <div class="cfg-msgs">
                 <template for:each={messageRows} for:item="m">

@@ -4,6 +4,7 @@ import getCatalogs from '@salesforce/apex/PwPLPController.getCatalogs';
 import getCategories from '@salesforce/apex/PwPLPController.getCategories';
 import getProducts from '@salesforce/apex/PwPLPController.getProducts';
 import getConfiguratorContext from '@salesforce/apex/PwPLPController.getConfiguratorContext';
+import getGuidedAttributeDefaults from '@salesforce/apex/PwPLPController.getGuidedAttributeDefaults';
 import saveConfiguration from '@salesforce/apex/PwPLPController.saveConfiguration';
 import getGuidedQuestions from '@salesforce/apex/PwPLPController.getGuidedQuestions';
 import getQuoteLines from '@salesforce/apex/PwPLPController.getQuoteLines';
@@ -135,10 +136,6 @@ export default class PwPLPContainer extends NavigationMixin(LightningElement) {
     renderedCallback() {
         if (!this.pendingFocus) {
             return;
-        }
-        if (this.pendingFocus === '[data-id="back-to-catalog"]') {
-            // eslint-disable-next-line no-console
-            console.log('[Configure] Flow view rendered; lightning-flow present:', Boolean(this.template.querySelector('lightning-flow')));
         }
         const target = this.template.querySelector(this.pendingFocus);
         if (target) {
@@ -537,12 +534,6 @@ export default class PwPLPContainer extends NavigationMixin(LightningElement) {
     }
 
     async handleConfigure(event) {
-        // eslint-disable-next-line no-console
-        console.log('[Configure] Click received', {
-            launching: this.isLaunching,
-            configuring: this.isConfiguring,
-            hasQuote: this.canConfigure
-        });
         if (this.isLaunching || this.isConfiguring || !this.canConfigure) {
             // eslint-disable-next-line no-console
             console.warn('[Configure] Launch blocked by current state.');
@@ -559,11 +550,15 @@ export default class PwPLPContainer extends NavigationMixin(LightningElement) {
         this.configureError = undefined;
         this.configuratorNotice = undefined;
         try {
-            // eslint-disable-next-line no-console
-            console.log('[Configure] Requesting configurator context.');
+            const defaults = await getGuidedAttributeDefaults({
+                productId: product.id,
+                answersJson: JSON.stringify(this.guidedAnswers)
+            });
+            if (!Array.isArray(defaults)) {
+                throw new Error('The server returned invalid attribute assignments.');
+            }
+            if (request !== this.configureRequest) return;
             const context = await getConfiguratorContext({ quoteId: this.quoteId, productId: product.id });
-            // eslint-disable-next-line no-console
-            console.log('[Configure] Context request succeeded.');
             if (request !== this.configureRequest) {
                 // eslint-disable-next-line no-console
                 console.warn('[Configure] Discarded a stale launch response.');
@@ -574,9 +569,13 @@ export default class PwPLPContainer extends NavigationMixin(LightningElement) {
             this.savePending = false;
             this.saveAttempted = false;
             this.configuratorInputs = [{ name: 'configuratorContext', type: 'Apex', value: context }];
+            if (defaults.length) {
+                this.configuratorInputs = [
+                    ...this.configuratorInputs,
+                    { name: 'GuidedSellingResponses', type: 'String', value: JSON.stringify({ rootId: context.transactionLineId, defaults }) }
+                ];
+            }
             this.pendingFocus = '[data-id="back-to-catalog"]';
-            // eslint-disable-next-line no-console
-            console.log('[Configure] Flow inputs set; waiting for the flow view to render.');
         } catch (error) {
             if (request === this.configureRequest) {
                 // eslint-disable-next-line no-console
@@ -592,8 +591,6 @@ export default class PwPLPContainer extends NavigationMixin(LightningElement) {
 
     handleConfiguratorStatus(event) {
         const status = event.detail.status;
-        // eslint-disable-next-line no-console
-        console.log('[Configure] Flow status:', status);
         if (status === 'FINISHED' || status === 'FINISHED_SCREEN') {
             if (!this.savePending) {
                 this.closeConfigurator();

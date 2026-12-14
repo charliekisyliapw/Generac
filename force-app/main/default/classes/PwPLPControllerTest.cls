@@ -1,5 +1,156 @@
 @IsTest
 private class PwPLPControllerTest {
+  private static ProductQuestionRecommendation__c assignment(String questionId, String attributeId, String answer, String valueId, String value) {
+    return (ProductQuestionRecommendation__c) JSON.deserialize(JSON.serialize(new Map<String, Object>{
+      'AssessmentQuestion__c' => questionId,
+      'AssessmentQuestion__r' => new Map<String, Object>{
+        'ActiveVersionId' => '0lF000000000001AAA', 'DataType' => 'Multiselect',
+        'ActiveVersion' => new Map<String, Object>{ 'IsActive' => true, 'DataType' => 'Multiselect' }
+      },
+      'AttributeDefinition__c' => attributeId,
+      'AttributeDefinition__r' => new Map<String, Object>{
+        'Name' => 'Voltage', 'DataType' => 'Picklist', 'IsActive' => true, 'PicklistId' => '0v5000000000001AAA'
+      },
+      'AttributePicklistValue__c' => valueId,
+      'AttributePicklistValue__r' => new Map<String, Object>{
+        'Value' => value, 'Status' => 'Active', 'PicklistId' => '0v5000000000001AAA'
+      },
+      'QuestionAnswerValue__c' => answer
+    }), ProductQuestionRecommendation__c.class);
+  }
+
+  private static ProductQuestionRecommendation__c numericAssignment(String questionId, String questionType) {
+    ProductQuestionRecommendation__c numeric = assignment(questionId, '0tj000000000001AAA', null, null, null);
+    numeric.AttributeDefinition__r.DataType = 'Number';
+    numeric.AssessmentQuestion__r = (AssessmentQuestion) JSON.deserialize(JSON.serialize(new Map<String, Object>{
+      'ActiveVersionId' => '0lF000000000001AAA',
+      'ActiveVersion' => new Map<String, Object>{ 'DataType' => questionType, 'IsActive' => true }
+    }), AssessmentQuestion.class);
+    return numeric;
+  }
+
+  private static void assertAssignmentRejected(ProductQuestionRecommendation__c mapping, Object answer) {
+    try {
+      PwPLPController.resolveGuidedAttributeDefaults(
+        new List<ProductQuestionRecommendation__c>{ mapping },
+        new Map<String, Object>{ String.valueOf(mapping.AssessmentQuestion__c) => answer }
+      );
+      System.assert(false, 'Invalid assignments must not produce defaults.');
+    } catch (AuraHandledException expected) {
+      System.assertNotEquals(null, expected);
+    }
+  }
+
+  @IsTest
+  static void validatesDefaultRequestsAndLeavesUnmappedProductsUnchanged() {
+    Id productId = [SELECT Id FROM Product2 LIMIT 1].Id;
+    for (String answers : new List<String>{ null, '{}', '{"unmapped":"Yes"}' }) {
+      System.assertEquals(0, PwPLPController.getGuidedAttributeDefaults(productId, answers).size());
+    }
+    for (String invalid : new List<String>{ '{', '[]', 'null' }) {
+      try {
+        PwPLPController.getGuidedAttributeDefaults(productId, invalid);
+        System.assert(false, 'Invalid answer payloads must be rejected.');
+      } catch (AuraHandledException expected) {
+        System.assertNotEquals(null, expected);
+      }
+    }
+    try {
+      PwPLPController.getGuidedAttributeDefaults(null, '{}');
+      System.assert(false, 'A product is required.');
+    } catch (AuraHandledException expected) {
+      System.assertNotEquals(null, expected);
+    }
+  }
+
+  @IsTest
+  static void rejectsUnavailableAndUnsupportedAttributeMappings() {
+    String questionId = String.valueOf((Id) '0U4000000000001');
+    ProductQuestionRecommendation__c mapping = assignment(questionId, '0tj000000000001AAA', 'Three phase', '0v6000000000001AAA', '3PH');
+    assertAssignmentRejected(mapping, new Map<String, Object>{ 'invalid' => true });
+    mapping.AttributeDefinition__r.IsActive = false;
+    assertAssignmentRejected(mapping, 'Three phase');
+    mapping.AttributeDefinition__r.IsActive = true;
+    mapping.AttributePicklistValue__r.Status = 'Inactive';
+    assertAssignmentRejected(mapping, 'Three phase');
+    mapping.AttributeDefinition__r.DataType = 'Text';
+    assertAssignmentRejected(mapping, 'Three phase');
+    mapping.AttributeDefinition__r.DataType = 'Picklist';
+    mapping.Comparison_Mode__c = 'Minimum_kW';
+    assertAssignmentRejected(mapping, 'Three phase');
+    mapping.Comparison_Mode__c = 'Exact';
+    mapping.QuestionAnswerValue__c = null;
+    mapping.AttributePicklistValue__r.Status = 'Active';
+    System.assertEquals('3PH', PwPLPController.resolveGuidedAttributeDefaults(
+      new List<ProductQuestionRecommendation__c>{ mapping }, new Map<String, Object>{ questionId => '3PH' }
+    )[0].value, 'An omitted answer label falls back to the stored picklist value.');
+    System.assertEquals(0, PwPLPController.resolveGuidedAttributeDefaults(
+      new List<ProductQuestionRecommendation__c>{ mapping }, new Map<String, Object>{ questionId => new List<Object>() }
+    ).size(), 'An unanswered multiselect must not assign a value.');
+  }
+
+  @IsTest
+  static void rejectsInvalidNumericAssignments() {
+    String questionId = String.valueOf((Id) '0U4000000000001');
+    assertAssignmentRejected(numericAssignment(questionId, 'Select'), '12');
+    assertAssignmentRejected(numericAssignment(questionId, 'Decimal'), 'not a number');
+    assertAssignmentRejected(numericAssignment(questionId, 'Integer'), '12.5');
+    List<PwPLPController.GuidedAttributeDefault> defaults = PwPLPController.resolveGuidedAttributeDefaults(
+      new List<ProductQuestionRecommendation__c>{ numericAssignment(questionId, 'Integer') },
+      new Map<String, Object>{ questionId => 12 }
+    );
+    System.assertEquals(Decimal.valueOf('12'), defaults[0].value);
+  }
+
+  @IsTest
+  static void resolvesFirstAnswerToStoredPicklistId() {
+    String questionId = String.valueOf((Id) '0U4000000000001');
+    ProductQuestionRecommendation__c first = assignment(questionId, '0tj000000000001AAA', 'Three phase', '0v6000000000001AAA', '3PH');
+    ProductQuestionRecommendation__c second = assignment(questionId, '0tj000000000001AAA', 'Single phase', '0v6000000000002AAA', '1PH');
+    Map<String, Object> answers = (Map<String, Object>) JSON.deserializeUntyped(
+      JSON.serialize(new Map<String, Object>{ questionId => new List<String>{ 'Three phase', 'Single phase' } })
+    );
+    List<PwPLPController.GuidedAttributeDefault> defaults = PwPLPController.resolveGuidedAttributeDefaults(
+      new List<ProductQuestionRecommendation__c>{ first, second }, answers
+    );
+    System.assertEquals(1, defaults.size());
+    System.assertEquals(first.AttributePicklistValue__c, defaults[0].picklistValueId);
+    System.assertEquals('3PH', defaults[0].value);
+    answers.clear();
+    System.assertEquals(0, PwPLPController.resolveGuidedAttributeDefaults(
+      new List<ProductQuestionRecommendation__c>{ first }, answers
+    ).size());
+  }
+
+  @IsTest
+  static void rejectsUnmappedAndConflictingAssignments() {
+    String questionId = String.valueOf((Id) '0U4000000000001');
+    ProductQuestionRecommendation__c first = assignment(questionId, '0tj000000000001AAA', 'Three phase', '0v6000000000001AAA', '3PH');
+    ProductQuestionRecommendation__c conflict = assignment(questionId, '0tj000000000001AAA', 'Three phase', '0v6000000000002AAA', '1PH');
+    for (String answer : new List<String>{ 'Unsupported', 'Three phase' }) {
+      try {
+        PwPLPController.resolveGuidedAttributeDefaults(
+          new List<ProductQuestionRecommendation__c>{ first, conflict },
+          new Map<String, Object>{ questionId => answer }
+        );
+        System.assert(false, 'Missing or conflicting assignments must be reported.');
+      } catch (AuraHandledException expected) {
+        System.assertNotEquals(null, expected);
+      }
+    }
+  }
+
+  @IsTest
+  static void assignsNumericAnswersWithoutStringCoercion() {
+    String questionId = String.valueOf((Id) '0U4000000000001');
+    ProductQuestionRecommendation__c numeric = numericAssignment(questionId, 'Decimal');
+    List<PwPLPController.GuidedAttributeDefault> defaults = PwPLPController.resolveGuidedAttributeDefaults(
+      new List<ProductQuestionRecommendation__c>{ numeric }, new Map<String, Object>{ questionId => '12.5' }
+    );
+    System.assertEquals(Decimal.valueOf('12.5'), defaults[0].value);
+    System.assertEquals(null, defaults[0].picklistValueId);
+  }
+
   @TestSetup
   static void setupData() {
     ProductCatalog catalog = new ProductCatalog(
@@ -375,6 +526,19 @@ private class PwPLPControllerTest {
     try {
       PwPLPController.getConfiguratorContext(bundle.Id, bundle.Id);
       System.assert(false, 'A non-quote transaction must be rejected.');
+    } catch (AuraHandledException expected) {
+      System.assertNotEquals(null, expected);
+    }
+    defaultOption.IsDefault = true;
+    update defaultOption;
+    defaultEntry.IsActive = false;
+    update defaultEntry;
+    System.assertEquals(0, PwPLPController.getGuidedAttributeDefaults(
+      bundle.Id, '{"unmapped":"Yes"}'
+    ).size(), 'An unmapped guided answer must not change configuration prerequisites.');
+    try {
+      PwPLPController.getConfiguratorContext(quote.Id, bundle.Id);
+      System.assert(false, 'Guided answers must not allow configuration without an active price.');
     } catch (AuraHandledException expected) {
       System.assertNotEquals(null, expected);
     }

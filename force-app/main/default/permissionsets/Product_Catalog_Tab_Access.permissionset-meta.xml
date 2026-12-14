@@ -11,6 +11,11 @@
     </fieldPermissions>
     <fieldPermissions>
         <editable>false</editable>
+        <field>ProductQuestionRecommendation__c.Assign_Answer_To_Attribute__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
         <field>ProductQuestionRecommendation__c.AttributePicklistValue__c</field>
         <readable>true</readable>
     </fieldPermissions>

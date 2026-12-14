@@ -98,6 +98,130 @@ public with sharing class PwPLPController {
     @AuraEnabled public List<QuoteLineItem> lines;
   }
 
+  public class GuidedAttributeDefault {
+    @AuraEnabled public Id attributeId;
+    @AuraEnabled public String label;
+    @AuraEnabled public Object value;
+    @AuraEnabled public Id picklistValueId;
+  }
+
+  @AuraEnabled(cacheable=true)
+  public static List<GuidedAttributeDefault> getGuidedAttributeDefaults(Id productId, String answersJson) {
+    if (productId == null || productId.getSObjectType() != Product2.SObjectType) {
+      throw new AuraHandledException('Select a valid product.');
+    }
+    if (String.isBlank(answersJson)) {
+      return new List<GuidedAttributeDefault>();
+    }
+    Object decoded;
+    try {
+      decoded = JSON.deserializeUntyped(answersJson);
+    } catch (System.JSONException e) {
+      throw new AuraHandledException('Guided answers could not be read.');
+    }
+    if (!(decoded instanceof Map<String, Object>)) {
+      throw new AuraHandledException('Guided answers are invalid.');
+    }
+    Map<String, Object> answers = (Map<String, Object>) decoded;
+    if (answers.isEmpty()) {
+      return new List<GuidedAttributeDefault>();
+    }
+    List<ProductQuestionRecommendation__c> mappings = [
+      SELECT AssessmentQuestion__c, AssessmentQuestion__r.ActiveVersionId,
+        AssessmentQuestion__r.ActiveVersion.IsActive,
+        AssessmentQuestion__r.ActiveVersion.DataType,
+        AssessmentQuestion__r.DataType,
+        AttributeDefinition__c, AttributeDefinition__r.Name,
+        AttributeDefinition__r.DataType, AttributeDefinition__r.IsActive,
+        AttributeDefinition__r.PicklistId,
+        AttributePicklistValue__c, AttributePicklistValue__r.Value,
+        AttributePicklistValue__r.Status, AttributePicklistValue__r.PicklistId,
+        QuestionAnswerValue__c, Comparison_Mode__c
+      FROM ProductQuestionRecommendation__c
+      WHERE Product__c = :productId AND IsActive__c = TRUE
+        AND Assign_Answer_To_Attribute__c = TRUE
+      WITH USER_MODE
+      ORDER BY Id
+    ];
+    return resolveGuidedAttributeDefaults(mappings, answers);
+  }
+
+  @TestVisible
+  private static List<GuidedAttributeDefault> resolveGuidedAttributeDefaults(
+    List<ProductQuestionRecommendation__c> mappings, Map<String, Object> answers
+  ) {
+    Map<Id, GuidedAttributeDefault> defaults = new Map<Id, GuidedAttributeDefault>();
+    Set<Id> answeredQuestions = new Set<Id>();
+    Set<Id> matchedQuestions = new Set<Id>();
+    for (ProductQuestionRecommendation__c mapping : mappings) {
+      Object answer = answers.get(String.valueOf(mapping.AssessmentQuestion__c));
+      if (answer instanceof List<Object>) {
+        List<Object> selected = (List<Object>) answer;
+        answer = selected.isEmpty() ? null : selected[0];
+      }
+      if (answer == null || (answer instanceof String && String.isBlank((String) answer))) {
+        continue;
+      }
+      if (!(answer instanceof String) && !(answer instanceof Boolean) &&
+          !(answer instanceof Decimal) && !(answer instanceof Integer)) {
+        throw new AuraHandledException('A guided answer is invalid.');
+      }
+      answeredQuestions.add(mapping.AssessmentQuestion__c);
+      if (mapping.AssessmentQuestion__r.ActiveVersionId == null ||
+          !mapping.AssessmentQuestion__r.ActiveVersion.IsActive ||
+          !mapping.AttributeDefinition__r.IsActive ||
+          (mapping.Comparison_Mode__c != null && mapping.Comparison_Mode__c != 'Exact')) {
+        throw new AuraHandledException('A guided answer assignment is no longer valid. Contact your administrator.');
+      }
+      GuidedAttributeDefault item = new GuidedAttributeDefault();
+      item.attributeId = mapping.AttributeDefinition__c;
+      item.label = mapping.AttributeDefinition__r.Name;
+      String type = mapping.AttributeDefinition__r.DataType;
+      if (type == 'Picklist') {
+        String expected = String.isBlank(mapping.QuestionAnswerValue__c)
+          ? mapping.AttributePicklistValue__r?.Value : mapping.QuestionAnswerValue__c;
+        if (expected == null || !expected.equals(String.valueOf(answer))) {
+          continue;
+        }
+        if (mapping.AttributePicklistValue__c == null ||
+            mapping.AttributePicklistValue__r.Status != 'Active' ||
+            mapping.AttributePicklistValue__r.PicklistId != mapping.AttributeDefinition__r.PicklistId) {
+          throw new AuraHandledException('An assigned picklist value is unavailable. Contact your administrator.');
+        }
+        item.picklistValueId = mapping.AttributePicklistValue__c;
+        item.value = mapping.AttributePicklistValue__r.Value;
+      } else if (new Set<String>{ 'Number', 'Currency', 'Percent' }.contains(type)) {
+        String questionType = String.isBlank(mapping.AssessmentQuestion__r.ActiveVersion.DataType)
+          ? mapping.AssessmentQuestion__r.DataType : mapping.AssessmentQuestion__r.ActiveVersion.DataType;
+        if (!new Set<String>{ 'Integer', 'Decimal', 'Currency' }.contains(questionType) ||
+            answer instanceof Boolean || mapping.AttributePicklistValue__c != null) {
+          throw new AuraHandledException('A numeric attribute assignment requires a numeric answer.');
+        }
+        try {
+          item.value = Decimal.valueOf(String.valueOf(answer));
+        } catch (System.TypeException e) {
+          throw new AuraHandledException('A guided numeric answer is invalid.');
+        }
+        if (questionType == 'Integer' && (Decimal) item.value != ((Decimal) item.value).setScale(0)) {
+          throw new AuraHandledException('A guided integer answer must be a whole number.');
+        }
+      } else {
+        throw new AuraHandledException('Only picklist and numeric attribute assignments are supported.');
+      }
+      matchedQuestions.add(mapping.AssessmentQuestion__c);
+      GuidedAttributeDefault existing = defaults.get(item.attributeId);
+      if (existing != null && (existing.picklistValueId != item.picklistValueId ||
+          !String.valueOf(existing.value).equals(String.valueOf(item.value)))) {
+        throw new AuraHandledException('Guided answers assign conflicting values to the same attribute. Contact your administrator.');
+      }
+      defaults.put(item.attributeId, item);
+    }
+    if (!matchedQuestions.containsAll(answeredQuestions)) {
+      throw new AuraHandledException('A guided answer has no matching attribute assignment for this product.');
+    }
+    return defaults.values();
+  }
+
   @AuraEnabled
   public static QuoteLinesSummary getQuoteLines(Id quoteId) {
     if (quoteId == null || quoteId.getSObjectType() != Quote.SObjectType) {

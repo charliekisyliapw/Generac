@@ -28,6 +28,7 @@
             <property name="isConfiguratorDisabled" type="Boolean" label="isConfiguratorDisabled" role="inputOnly" />
             <property name="isApiInProgress" type="Boolean" label="isApiInProgress" role="inputOnly" />
             <property name="salesTransactionItems" type="apex://ProductConfig.SalesTransactionItem[]" label="salesTransactionItems" role="inputOnly" />
+            <property name="guidedSellingResponses" type="String" label="Guided Selling Attribute Defaults" role="inputOnly" />
             <property name="contextId" type="String" label="contextId" role="inputOnly" />
             <property name="layoutId" type="String" label="Layout Id (optional override)" role="inputOnly" />
             <property name="linkedResultsJson" type="String" label="Linked product results (JSON)" role="outputOnly" />

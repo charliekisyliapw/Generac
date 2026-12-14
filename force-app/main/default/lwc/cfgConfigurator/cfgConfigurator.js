@@ -9,10 +9,6 @@ import getLinkedProductSetup from '@salesforce/apex/CfgRuntimeController.getLink
 import CfgLinkedModal from 'c/cfgLinkedModal';
 import { buildLayoutTree, buildRuntimeModel, applyPendingValues, defaultLayoutFor, clone, ref, unref, CfgMemo } from 'c/cfgModel';
 
-// Space left below the footer for the scrolling container's own bottom padding. The footer
-// paints its background down over it, so a generous value just looks like footer padding.
-const BOTTOM_ALLOWANCE = 24;
-
 /**
  * Run-time configurator. Sits in a configuration flow next to the standard RCA Data Manager
  * (runtime_industries_cfg:dataManager), receives its outputs as inputs, renders the layout
@@ -20,9 +16,9 @@ const BOTTOM_ALLOWANCE = 24;
  * channel, exactly like Salesforce's documented third-party configurator UI pattern.
  */
 export default class CfgConfigurator extends LightningElement {
-    // Diagnostics: warn if this component keeps re-rendering (render-loop detection).
-    _renderCount = 0;
+    _connected = false;
     renderedCallback() {
+        this.scheduleGuidedHandoff();
         if (!this._measured && !this.isDesignTime) {
             this._measured = true;
             // Measure after the modal has finished opening, then once more once content settles.
@@ -30,11 +26,6 @@ export default class CfgConfigurator extends LightningElement {
             setTimeout(() => this.measureViewport(), 300);
             // eslint-disable-next-line @lwc/lwc/no-async-operation
             setTimeout(() => this.measureViewport(true), 1500);
-        }
-        this._renderCount += 1;
-        if (this._renderCount === 25 || this._renderCount === 100 || this._renderCount % 1000 === 0) {
-            // eslint-disable-next-line no-console
-            console.warn('[cfg] CfgConfigurator rendered ' + this._renderCount + ' times', this.node ? this.node.key : this.element ? this.element.key : this.attribute ? this.attribute.id : '');
         }
     }
 
@@ -54,7 +45,54 @@ export default class CfgConfigurator extends LightningElement {
     @api headerTitle;
     @api isConfiguratorDisabled;
     @api isApiInProgress;
-    @api salesTransactionItems;
+    _salesTransactionItems;
+    @api
+    get salesTransactionItems() {
+        return this._salesTransactionItems;
+    }
+    set salesTransactionItems(value) {
+        this._salesTransactionItems = value;
+        this.scheduleGuidedHandoff();
+    }
+    _guidedSellingResponses;
+    guidedDefaultsError;
+    guidedHandoffScheduled = false;
+    guidedHandoffSent = false;
+    guidedHandoffFailed = false;
+    guidedHandoffTimer;
+    guidedDefaults;
+    guidedRootId;
+    manuallyChangedAttributes = new Set();
+    @api
+    get guidedSellingResponses() {
+        return this._guidedSellingResponses;
+    }
+    set guidedSellingResponses(value) {
+        if (this.guidedHandoffSent && value !== this._guidedSellingResponses) {
+            this.failGuidedHandoff('Guided answers changed after configuration started. Return to the catalog and try again.');
+            return;
+        }
+        this._guidedSellingResponses = value;
+        this.guidedDefaults = undefined;
+        if (value) {
+            try {
+                const input = JSON.parse(value);
+                if (typeof input?.rootId !== 'string' || !Array.isArray(input.defaults) ||
+                    input.defaults.some((item) => !item || typeof item.attributeId !== 'string' ||
+                        !['string', 'number'].includes(typeof item.value) ||
+                        (typeof item.value === 'number' && !Number.isFinite(item.value)) ||
+                        (item.picklistValueId != null && typeof item.picklistValueId !== 'string'))) {
+                    throw new Error('Invalid assignments');
+                }
+                this.guidedRootId = input.rootId;
+                this.guidedDefaults = input.defaults;
+            } catch (error) {
+                this.failGuidedHandoff('Product defaults could not be read. Return to the catalog and try again.');
+                return;
+            }
+        }
+        this.scheduleGuidedHandoff();
+    }
     @api contextId;
     @api layoutId;
     // ---- outputs
@@ -87,7 +125,12 @@ export default class CfgConfigurator extends LightningElement {
     layoutLoading = false;
     layoutError;
     linkedResults = {};
-    @wire(MessageContext) messageContext;
+    messageContext;
+    @wire(MessageContext)
+    receiveMessageContext(value) {
+        this.messageContext = value;
+        this.scheduleGuidedHandoff();
+    }
 
     // Inputs whose arrival means RCA has answered: drop optimistic values then.
     @api
@@ -98,6 +141,7 @@ export default class CfgConfigurator extends LightningElement {
         this._header = v;
         this.clearPending();
         this.ensureLayout();
+        this.scheduleGuidedHandoff();
     }
     @api
     get attributeCategories() {
@@ -106,6 +150,7 @@ export default class CfgConfigurator extends LightningElement {
     set attributeCategories(v) {
         this._attributeCategories = v;
         this.clearPending();
+        this.scheduleGuidedHandoff();
     }
     @api
     get messages() {
@@ -116,12 +161,85 @@ export default class CfgConfigurator extends LightningElement {
     }
 
     connectedCallback() {
+        this._connected = true;
         this.ensureLayout();
         this._onResize = () => this.measureViewport();
         window.addEventListener('resize', this._onResize);
+        this.scheduleGuidedHandoff();
     }
     disconnectedCallback() {
+        this._connected = false;
         window.removeEventListener('resize', this._onResize);
+        clearTimeout(this.guidedHandoffTimer);
+        this.guidedHandoffTimer = undefined;
+    }
+
+    scheduleGuidedHandoff() {
+        if (!this._connected || !this.guidedDefaults?.length ||
+            this.guidedHandoffSent || this.guidedHandoffFailed) return;
+        if (!this.guidedHandoffTimer) {
+            // eslint-disable-next-line @lwc/lwc/no-async-operation
+            this.guidedHandoffTimer = setTimeout(() => {
+                this.failGuidedHandoff('Product defaults could not be applied. Select the attributes manually or return to the catalog.');
+            }, 10000);
+        }
+        if (this.guidedHandoffScheduled || !this.messageContext) return;
+        this.guidedHandoffScheduled = true;
+        Promise.resolve().then(() => {
+            this.guidedHandoffScheduled = false;
+            if (!this._connected || this.guidedHandoffSent || this.guidedHandoffFailed) return;
+            const rootId = this.transactionLineId;
+            if (!rootId || !this.transactionId) return;
+            if (!rootId.startsWith('ref_')) {
+                this.guidedHandoffSent = true;
+                clearTimeout(this.guidedHandoffTimer);
+                this.guidedHandoffTimer = undefined;
+                return;
+            }
+            if (rootId !== this.guidedRootId) {
+                this.failGuidedHandoff('Product defaults belong to a different configuration. Return to the catalog and try again.');
+                return;
+            }
+            if (this.currentTransactionLineId && this.currentTransactionLineId !== rootId) return;
+            if (!Array.isArray(this._salesTransactionItems) ||
+                !this._salesTransactionItems.some((item) => item?.id === rootId && !item.Deleted)) return;
+            if (this.isApiInProgress) return;
+            const changes = this.guidedDefaults.filter((item) => !this.manuallyChangedAttributes.has(item.attributeId));
+            const attributes = this.baseModel.attributes || {};
+            if (changes.some((item) => !attributes[item.attributeId])) return;
+            if (changes.some((item) => item.picklistValueId && !attributes[item.attributeId].values?.length)) return;
+            for (const item of changes) {
+                const attribute = attributes[item.attributeId];
+                const choice = item.picklistValueId && (attribute.values || []).find((option) => option.id === item.picklistValueId);
+                if (attribute.readOnly || attribute.disabled || attribute.hidden ||
+                    (item.picklistValueId && (!choice || choice.hidden || choice.disabled || choice.value !== item.value)) ||
+                    (!item.picklistValueId && (typeof item.value !== 'number' ||
+                        !['number', 'currency', 'percent'].includes(attribute.dataType) ||
+                        (attribute.min != null && item.value < attribute.min) ||
+                        (attribute.max != null && item.value > attribute.max)))) {
+                    this.failGuidedHandoff(`The guided answer for ${item.label || attribute.label || 'an attribute'} is not available. Select it manually.`);
+                    return;
+                }
+            }
+            try {
+                this.guidedHandoffSent = true;
+                clearTimeout(this.guidedHandoffTimer);
+                this.guidedHandoffTimer = undefined;
+                if (changes.length) this.publishAttributeChanges(changes);
+            } catch (error) {
+                this.clearPending();
+                this.failGuidedHandoff('Product defaults could not be applied. Select the attributes manually.');
+            }
+        });
+    }
+
+    failGuidedHandoff(message) {
+        clearTimeout(this.guidedHandoffTimer);
+        this.guidedHandoffTimer = undefined;
+        this.guidedHandoffFailed = true;
+        this.guidedDefaultsError = message;
+        // eslint-disable-next-line no-console
+        console.warn('[Guided selling]', message);
     }
 
     // ------------------------------------------------------------ fitting to the window
@@ -359,6 +477,11 @@ export default class CfgConfigurator extends LightningElement {
         e.stopPropagation();
         const changes = (e.detail && e.detail.changes) || [];
         if (!changes.length) return;
+        changes.forEach((change) => this.manuallyChangedAttributes.add(change.attributeId));
+        this.publishAttributeChanges(changes);
+    }
+
+    publishAttributeChanges(changes) {
         const key = this.model.rootKey || [this.currentTransactionLineId || this.transactionLineId];
         const pending = { ...this.pending };
         const data = changes.map((c) => {

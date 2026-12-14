@@ -148,6 +148,12 @@
             <extensionName>c:cfgConfigurator</extensionName>
             <fieldType>ComponentInstance</fieldType>
             <inputParameters>
+                <name>guidedSellingResponses</name>
+                <value>
+                    <elementReference>GuidedSellingResponses</elementReference>
+                </value>
+            </inputParameters>
+            <inputParameters>
                 <name>transactionLineId</name>
                 <value>
                     <elementReference>configuratorContext.transactionLineId</elementReference>
@@ -348,6 +354,13 @@
         <name>configuratorContext</name>
         <apexClass>ProductConfig__ConfiguratorContext</apexClass>
         <dataType>Apex</dataType>
+        <isCollection>false</isCollection>
+        <isInput>true</isInput>
+        <isOutput>false</isOutput>
+    </variables>
+    <variables>
+        <name>GuidedSellingResponses</name>
+        <dataType>String</dataType>
         <isCollection>false</isCollection>
         <isInput>true</isInput>
         <isOutput>false</isOutput>
