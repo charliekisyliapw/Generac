@@ -9,6 +9,10 @@ an in-progress interview is not intentionally restarted.
 The quote action resolves the accessible `Generac Base` catalog by name and
 adds its ID as `c__defaultCatalogId`; both views use it as their initial
 catalog. The action reports an error if that catalog is missing or ambiguous.
+The custom catalog's View Quote Lines panel lists top-level products, quantities,
+and the quote's net amount. It refreshes when opened and after leaving the
+configurator. The panel is read-only and does not remove quote lines. Go to Quote
+opens the current quote record.
 
 The custom view lists active products assigned to categories in an accessible
 catalog. Selecting a category includes its descendants. It searches product names

@@ -1,4 +1,5 @@
 import { createElement } from 'lwc';
+import { navigate } from 'lightning/navigation';
 import PwPLPContainer from 'c/pwPLPContainer';
 import getCatalogs from '@salesforce/apex/PwPLPController.getCatalogs';
 import getCategories from '@salesforce/apex/PwPLPController.getCategories';
@@ -6,6 +7,7 @@ import getProducts from '@salesforce/apex/PwPLPController.getProducts';
 import getConfiguratorContext from '@salesforce/apex/PwPLPController.getConfiguratorContext';
 import saveConfiguration from '@salesforce/apex/PwPLPController.saveConfiguration';
 import getGuidedQuestions from '@salesforce/apex/PwPLPController.getGuidedQuestions';
+import getQuoteLines from '@salesforce/apex/PwPLPController.getQuoteLines';
 
 jest.mock('@salesforce/apex/PwPLPController.getCatalogs', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/PwPLPController.getCategories', () => ({ default: jest.fn() }), { virtual: true });
@@ -13,6 +15,22 @@ jest.mock('@salesforce/apex/PwPLPController.getProducts', () => ({ default: jest
 jest.mock('@salesforce/apex/PwPLPController.getConfiguratorContext', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/PwPLPController.saveConfiguration', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/PwPLPController.getGuidedQuestions', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/PwPLPController.getQuoteLines', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock(
+    'lightning/navigation',
+    () => {
+        const navigateMock = jest.fn();
+        const navigateSymbol = Symbol('Navigate');
+        const NavigationMixin = (Base) => class extends Base {
+            [navigateSymbol](pageReference) {
+                navigateMock(pageReference);
+            }
+        };
+        NavigationMixin.Navigate = navigateSymbol;
+        return { NavigationMixin, navigate: navigateMock };
+    },
+    { virtual: true }
+);
 
 const flush = () => Array.from({ length: 10 }).reduce((promise) => promise.then(() => {}), Promise.resolve());
 
@@ -42,6 +60,84 @@ describe('c-pw-p-l-p-container', () => {
         getProducts.mockResolvedValue([]);
         getGuidedQuestions.mockReset();
         getGuidedQuestions.mockResolvedValue([]);
+        getQuoteLines.mockReset();
+        getQuoteLines.mockResolvedValue({ lines: [], totalPrice: 0, currencyCode: 'USD' });
+    });
+
+    it('shows top-level quote lines, refreshes on open, and closes with Escape', async () => {
+        getQuoteLines.mockResolvedValue({
+            lines: [{ Id: 'line', Product2: { Name: 'Diesel Bundle' }, Quantity: 2 }],
+            totalPrice: 250,
+            currencyCode: 'EUR'
+        });
+        const element = createElement('c-pw-p-l-p-container', { is: PwPLPContainer });
+        element.quoteId = '0Q0000000000001';
+        document.body.appendChild(element);
+        await flush();
+        const toggle = element.shadowRoot.querySelector('[data-id="quote-lines-toggle"]');
+        expect(toggle.textContent).toContain('View Quote Lines (1)');
+        toggle.click();
+        await flush();
+        const panel = element.shadowRoot.querySelector('[role="dialog"]');
+        expect(getQuoteLines).toHaveBeenCalledTimes(2);
+        expect(getQuoteLines).toHaveBeenLastCalledWith({ quoteId: '0Q0000000000001' });
+        expect(panel.textContent).toContain('Diesel Bundle');
+        expect(panel.querySelector('lightning-formatted-number').value).toBe(250);
+        expect(panel.querySelectorAll('lightning-formatted-number')[1].value).toBe(2);
+        panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await flush();
+        expect(element.shadowRoot.querySelector('[role="dialog"]')).toBeNull();
+        expect(element.shadowRoot.activeElement).toBe(toggle);
+    });
+
+    it('reports quote-line errors and ignores stale quote responses', async () => {
+        let resolveOld;
+        getQuoteLines.mockImplementation(({ quoteId }) => (quoteId === 'old'
+            ? new Promise((resolve) => { resolveOld = resolve; })
+            : Promise.reject({ body: { message: 'Access denied.' } })));
+        const element = createElement('c-pw-p-l-p-container', { is: PwPLPContainer });
+        element.quoteId = 'old';
+        document.body.appendChild(element);
+        await flush();
+        element.quoteId = 'new';
+        await flush();
+        resolveOld({ lines: [{ Id: 'old', Product2: { Name: 'Old line' } }], totalPrice: 1 });
+        await flush();
+        element.shadowRoot.querySelector('[data-id="quote-lines-toggle"]').click();
+        await flush();
+        expect(element.shadowRoot.querySelector('[role="dialog"]').textContent).toContain('Access denied.');
+        expect(element.shadowRoot.querySelector('[role="dialog"]').textContent).not.toContain('Old line');
+        expect(element.shadowRoot.querySelector('[data-id="quote-lines-toggle"]').textContent).not.toContain('(1)');
+    });
+
+    it('shows an empty quote', async () => {
+        const element = createElement('c-pw-p-l-p-container', { is: PwPLPContainer });
+        element.quoteId = '0Q0000000000001';
+        document.body.appendChild(element);
+        await flush();
+        element.shadowRoot.querySelector('[data-id="quote-lines-toggle"]').click();
+        await flush();
+        expect(element.shadowRoot.querySelector('[data-id="quote-lines-toggle"]').textContent).toContain('(0)');
+        expect(element.shadowRoot.querySelector('[role="dialog"]').textContent).toContain('No quote lines yet.');
+    });
+
+    it('navigates to the current quote and is disabled without one', async () => {
+        const element = createElement('c-pw-p-l-p-container', { is: PwPLPContainer });
+        document.body.appendChild(element);
+        await flush();
+        const button = element.shadowRoot.querySelector('[data-id="go-to-quote"]');
+        expect(button.disabled).toBe(true);
+        button.click();
+        expect(navigate).not.toHaveBeenCalled();
+
+        element.quoteId = '0Q0000000000002';
+        await flush();
+        expect(button.disabled).toBe(false);
+        button.click();
+        expect(navigate).toHaveBeenCalledWith({
+            type: 'standard__recordPage',
+            attributes: { recordId: '0Q0000000000002', objectApiName: 'Quote', actionName: 'view' }
+        });
     });
 
     afterEach(() => {
@@ -78,6 +174,7 @@ describe('c-pw-p-l-p-container', () => {
         const panel = element.shadowRoot.querySelector('.guided-panel');
         const toggle = element.shadowRoot.querySelector('.guided-toggle');
         const categoryFilter = element.shadowRoot.querySelector('[data-id="category-filter"]');
+        expect(toggle.nextElementSibling).toBe(element.shadowRoot.querySelector('.catalog-layout'));
         expect(panel.hidden).toBe(false);
         expect(toggle.getAttribute('aria-controls')).toBe(panel.id);
         expect(panel.textContent).toContain('No active guided selling questions');
@@ -485,10 +582,16 @@ describe('c-pw-p-l-p-container', () => {
             });
             expect(element.shadowRoot.querySelector('[data-id="back-to-catalog"]').disabled).toBe(true);
             expect(element.shadowRoot.querySelector('.notice')).toBeNull();
+            getQuoteLines.mockResolvedValue({
+                lines: [{ Id: 'saved', Product2: { Name: 'Diesel Bundle' }, Quantity: 1 }],
+                totalPrice: 125,
+                currencyCode: 'EUR'
+            });
             finishSave(null);
             await flush();
             expect(element.shadowRoot.querySelector('lightning-flow')).toBeNull();
             expect(catalogSection(element).hidden).toBe(false);
+            expect(element.shadowRoot.querySelector('[data-id="quote-lines-toggle"]').textContent).toContain('(1)');
             expect(element.shadowRoot.querySelector('.notice').textContent).toBe('Configuration for Diesel Bundle saved.');
         });
 

@@ -254,7 +254,7 @@ private class PwPLPControllerTest {
 
   @IsTest
   static void buildsConfiguratorContextFromQuotePricing() {
-    Product2 bundle = [SELECT Id FROM Product2 WHERE Name = 'Match 00'];
+    Product2 bundle = [SELECT Id, Name FROM Product2 WHERE Name = 'Match 00'];
     Id pricebookId = Test.getStandardPricebookId();
     PricebookEntry entry = new PricebookEntry(
       Pricebook2Id = pricebookId,
@@ -319,6 +319,24 @@ private class PwPLPControllerTest {
       'Launching the configurator must not create quote lines.'
     );
 
+    PwPLPController.QuoteLinesSummary emptySummary = PwPLPController.getQuoteLines(quote.Id);
+    System.assertEquals(0, emptySummary.lines.size());
+    Quote otherQuote = new Quote(
+      Name = 'Other Quote',
+      OpportunityId = opportunity.Id,
+      Pricebook2Id = pricebookId
+    );
+    insert otherQuote;
+    insert new List<QuoteLineItem>{
+      new QuoteLineItem(QuoteId = quote.Id, PricebookEntryId = entry.Id, Quantity = 2, UnitPrice = 125),
+      new QuoteLineItem(QuoteId = otherQuote.Id, PricebookEntryId = entry.Id, Quantity = 1, UnitPrice = 125)
+    };
+    PwPLPController.QuoteLinesSummary summary = PwPLPController.getQuoteLines(quote.Id);
+    System.assertEquals(1, summary.lines.size(), 'Only lines belonging to the selected quote are returned.');
+    System.assertEquals(bundle.Name, summary.lines[0].Product2.Name);
+    System.assertEquals(2, summary.lines[0].Quantity);
+    System.assertNotEquals(null, summary.currencyCode);
+
     ProductSellingModel defaultModel = new ProductSellingModel(
       Name = 'Default model', SellingModelType = 'OneTime', Status = 'Active'
     );
@@ -364,6 +382,12 @@ private class PwPLPControllerTest {
 
   @IsTest
   static void rejectsInvalidConfiguratorSaveSessions() {
+    try {
+      PwPLPController.getQuoteLines(Test.getStandardPricebookId());
+      System.assert(false, 'Quote lines require a quote.');
+    } catch (AuraHandledException expected) {
+      System.assertNotEquals(null, expected);
+    }
     try {
       PwPLPController.saveConfiguration(null, 'context', 'ref_1');
       System.assert(false, 'A quote is required.');

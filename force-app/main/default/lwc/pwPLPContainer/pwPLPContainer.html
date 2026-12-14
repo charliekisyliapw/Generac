@@ -24,21 +24,70 @@
     </template>
     <section class="catalog" aria-label="Custom product catalog" hidden={isConfiguring}>
         <header class="catalog-heading">
-            <div>
-                <p class="eyebrow">PRODUCT DISCOVERY</p>
-                <h1>Products</h1>
-                <p class="subtitle">Find the right product for your customer.</p>
+            <h1>Product Discovery</h1>
+            <div class="catalog-actions">
+                <div class="quote-lines-control" onkeydown={handleQuoteLinesKeydown}>
+                    <button type="button" class="quote-lines-toggle" data-id="quote-lines-toggle"
+                        aria-expanded={quoteLinesOpen} aria-controls="quote-lines-panel"
+                        disabled={canNotConfigure} onclick={handleQuoteLinesToggle}>
+                        <lightning-icon icon-name="utility:product" size="x-small" alternative-text=""></lightning-icon>
+                        {quoteLinesLabel}
+                    </button>
+                    <template lwc:if={quoteLinesOpen}>
+                        <section id="quote-lines-panel" class="quote-lines-panel" role="dialog"
+                            aria-label="Quote line items">
+                            <header class="quote-lines-heading">
+                                <h2>Quote Line Items</h2>
+                                <button type="button" class="quote-lines-close" data-id="close-quote-lines"
+                                    aria-label="Close quote lines" onclick={closeQuoteLines}>&times;</button>
+                            </header>
+                            <template lwc:if={quoteLinesLoading}>
+                                <div class="loading" role="status">
+                                    <lightning-spinner alternative-text="Loading quote lines" size="small"></lightning-spinner>
+                                </div>
+                            </template>
+                            <template lwc:elseif={quoteLinesError}>
+                                <p class="error" role="alert">{quoteLinesError}</p>
+                            </template>
+                            <template lwc:elseif={quoteSummary}>
+                                <div class="quote-lines-summary">
+                                    <span>Total Items <strong>{quoteSummary.lines.length}</strong></span>
+                                    <span>Net Amount
+                                        <strong><lightning-formatted-number value={quoteSummary.totalPrice}
+                                            format-style="currency" currency-code={quoteSummary.currencyCode}>
+                                        </lightning-formatted-number></strong>
+                                    </span>
+                                </div>
+                                <template lwc:if={hasQuoteLines}>
+                                    <ul class="quote-lines-list">
+                                        <template for:each={quoteSummary.lines} for:item="line">
+                                            <li key={line.Id}>
+                                                <strong>{line.Product2.Name}</strong>
+                                                <span>Quantity: <lightning-formatted-number value={line.Quantity}>
+                                                </lightning-formatted-number></span>
+                                            </li>
+                                        </template>
+                                    </ul>
+                                </template>
+                                <template lwc:else>
+                                    <p class="quote-lines-empty">No quote lines yet.</p>
+                                </template>
+                            </template>
+                        </section>
+                    </template>
+                </div>
+                <button type="button" class="back-button back-button_primary" data-id="go-to-quote"
+                    disabled={canNotConfigure} onclick={handleGoToQuote}>
+                    Go to Quote
+                </button>
             </div>
-            <button type="button" class="guided-toggle" aria-expanded={guidedOpen}
-                aria-controls="guided-panel" onclick={handleGuidedToggle}>
-                <lightning-icon icon-name={guidedToggleIcon} size="x-small" alternative-text="">
-                </lightning-icon>
-                {guidedToggleLabel}
-            </button>
         </header>
-        <p class="scope-note">
-            Browsing only. Products shown are not filtered for quote eligibility or pricing.
-        </p>
+        <button type="button" class="guided-toggle" aria-expanded={guidedOpen}
+            aria-controls="guided-panel" onclick={handleGuidedToggle}>
+            <lightning-icon icon-name={guidedToggleIcon} size="x-small" alternative-text="">
+            </lightning-icon>
+            {guidedToggleLabel}
+        </button>
         <div class={layoutClass}>
             <aside id="guided-panel" class="guided-panel" hidden={guidedHidden}
                 aria-labelledby="guided-title">

@@ -92,6 +92,42 @@ public with sharing class PwPLPController {
     return questions;
   }
 
+  public class QuoteLinesSummary {
+    @AuraEnabled public Decimal totalPrice;
+    @AuraEnabled public String currencyCode;
+    @AuraEnabled public List<QuoteLineItem> lines;
+  }
+
+  @AuraEnabled
+  public static QuoteLinesSummary getQuoteLines(Id quoteId) {
+    if (quoteId == null || quoteId.getSObjectType() != Quote.SObjectType) {
+      throw new AuraHandledException('Open the catalog from a valid quote.');
+    }
+    Boolean multiCurrency = UserInfo.isMultiCurrencyOrganization();
+    List<SObject> quotes = Database.queryWithBinds(
+      'SELECT Id, TotalPrice' + (multiCurrency ? ', CurrencyIsoCode' : '') +
+        ' FROM Quote WHERE Id = :quoteId LIMIT 1',
+      new Map<String, Object>{ 'quoteId' => quoteId },
+      AccessLevel.USER_MODE
+    );
+    if (quotes.isEmpty()) {
+      throw new AuraHandledException('The quote is unavailable.');
+    }
+    QuoteLinesSummary summary = new QuoteLinesSummary();
+    summary.totalPrice = (Decimal) quotes[0].get('TotalPrice');
+    summary.currencyCode = multiCurrency
+      ? (String) quotes[0].get('CurrencyIsoCode')
+      : UserInfo.getDefaultCurrency();
+    summary.lines = [
+      SELECT Id, Product2.Name, Quantity
+      FROM QuoteLineItem
+      WHERE QuoteId = :quoteId AND ParentQuoteLineItemId = NULL
+      WITH USER_MODE
+      ORDER BY CreatedDate, Id
+    ];
+    return summary;
+  }
+
   public class ProductCard {
     @AuraEnabled
     public Id Id;

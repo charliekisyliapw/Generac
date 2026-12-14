@@ -1,10 +1,12 @@
 import { LightningElement, api } from 'lwc';
+import { NavigationMixin } from 'lightning/navigation';
 import getCatalogs from '@salesforce/apex/PwPLPController.getCatalogs';
 import getCategories from '@salesforce/apex/PwPLPController.getCategories';
 import getProducts from '@salesforce/apex/PwPLPController.getProducts';
 import getConfiguratorContext from '@salesforce/apex/PwPLPController.getConfiguratorContext';
 import saveConfiguration from '@salesforce/apex/PwPLPController.saveConfiguration';
 import getGuidedQuestions from '@salesforce/apex/PwPLPController.getGuidedQuestions';
+import getQuoteLines from '@salesforce/apex/PwPLPController.getQuoteLines';
 
 const PAGE_SIZE = 24;
 const CONFIGURATOR_FLOW = 'Cfg_Custom_Configurator_Flow';
@@ -36,8 +38,22 @@ function imageUrl(value) {
     return undefined;
 }
 
-export default class PwPLPContainer extends LightningElement {
-    @api quoteId;
+export default class PwPLPContainer extends NavigationMixin(LightningElement) {
+    _quoteId;
+    _connected = false;
+    @api
+    get quoteId() {
+        return this._quoteId;
+    }
+    set quoteId(value) {
+        if (value === this._quoteId) return;
+        this._quoteId = value;
+        this.quoteLinesRequest += 1;
+        this.quoteSummary = undefined;
+        this.quoteLinesError = undefined;
+        this.quoteLinesOpen = false;
+        if (this._connected) this.loadQuoteLines();
+    }
     _defaultCatalogId;
 
     @api
@@ -103,10 +119,17 @@ export default class PwPLPContainer extends LightningElement {
     productRequest = 0;
     configureRequest = 0;
     searchTimer;
+    quoteSummary;
+    quoteLinesOpen = false;
+    quoteLinesLoading = false;
+    quoteLinesError;
+    quoteLinesRequest = 0;
 
     connectedCallback() {
+        this._connected = true;
         this.loadCatalogs();
         this.loadGuidedQuestions();
+        this.loadQuoteLines();
     }
 
     renderedCallback() {
@@ -125,12 +148,80 @@ export default class PwPLPContainer extends LightningElement {
     }
 
     disconnectedCallback() {
+        this._connected = false;
         clearTimeout(this.searchTimer);
         this.catalogRequest += 1;
         this.productRequest += 1;
         this.configureRequest += 1;
         this.guidedRequest += 1;
+        this.quoteLinesRequest += 1;
         this.launchingProductId = undefined;
+    }
+
+    get quoteLinesLabel() {
+        return this.quoteSummary
+            ? `View Quote Lines (${this.quoteSummary.lines.length})`
+            : 'View Quote Lines';
+    }
+
+    get canNotConfigure() {
+        return !this.quoteId;
+    }
+
+    get hasQuoteLines() {
+        return Boolean(this.quoteSummary?.lines.length);
+    }
+
+    async loadQuoteLines() {
+        const request = ++this.quoteLinesRequest;
+        if (!this.quoteId) {
+            this.quoteLinesLoading = false;
+            return;
+        }
+        this.quoteLinesLoading = true;
+        this.quoteLinesError = undefined;
+        try {
+            const summary = await getQuoteLines({ quoteId: this.quoteId });
+            if (request === this.quoteLinesRequest) this.quoteSummary = summary;
+        } catch (error) {
+            if (request === this.quoteLinesRequest) {
+                this.quoteSummary = undefined;
+                this.quoteLinesError = `Unable to load quote lines: ${messageFor(error)}`;
+            }
+        } finally {
+            if (request === this.quoteLinesRequest) this.quoteLinesLoading = false;
+        }
+    }
+
+    handleQuoteLinesToggle() {
+        if (this.quoteLinesOpen) {
+            this.closeQuoteLines();
+        } else {
+            this.quoteLinesOpen = true;
+            this.pendingFocus = '[data-id="close-quote-lines"]';
+            this.loadQuoteLines();
+        }
+    }
+
+    closeQuoteLines() {
+        this.quoteLinesOpen = false;
+        this.pendingFocus = '[data-id="quote-lines-toggle"]';
+    }
+
+    handleQuoteLinesKeydown(event) {
+        if (event.key === 'Escape') this.closeQuoteLines();
+    }
+
+    handleGoToQuote() {
+        if (!this.quoteId) return;
+        this[NavigationMixin.Navigate]({
+            type: 'standard__recordPage',
+            attributes: {
+                recordId: this.quoteId,
+                objectApiName: 'Quote',
+                actionName: 'view'
+            }
+        });
     }
 
     get catalogOptions() {
@@ -559,6 +650,7 @@ export default class PwPLPContainer extends LightningElement {
         this.configuratorError = undefined;
         this.configuratorNotice = notice;
         this.pendingFocus = productId ? `button[data-id="${productId}"]` : undefined;
+        this.loadQuoteLines();
     }
 
     handleImageError(event) {
