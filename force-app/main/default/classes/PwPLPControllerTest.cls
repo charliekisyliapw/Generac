@@ -123,20 +123,40 @@ private class PwPLPControllerTest {
   }
 
   @IsTest
-  static void rejectsUnmappedAndConflictingAssignments() {
+  static void leavesUnmappedAttributesAtProductDefaults() {
+    String questionId = String.valueOf((Id) '0U4000000000001');
+    ProductQuestionRecommendation__c mapping = assignment(questionId, '0tj000000000001AAA', 'Three phase', '0v6000000000001AAA', '3PH');
+    Map<String, Object> answers = (Map<String, Object>) JSON.deserializeUntyped(
+      JSON.serialize(new Map<String, Object>{ questionId => new List<String>{ 'Unmapped voltage', 'Three phase' } })
+    );
+    System.assertEquals(0, PwPLPController.resolveGuidedAttributeDefaults(
+      new List<ProductQuestionRecommendation__c>{ mapping }, answers
+    ).size(), 'An unmapped first answer must leave the product default unchanged, not use a later answer.');
+    String numericQuestionId = String.valueOf((Id) '0U4000000000002');
+    answers.put(numericQuestionId, '12.5');
+    List<PwPLPController.GuidedAttributeDefault> defaults = PwPLPController.resolveGuidedAttributeDefaults(
+      new List<ProductQuestionRecommendation__c>{
+        mapping, numericAssignment(numericQuestionId, 'Decimal')
+      }, answers
+    );
+    System.assertEquals(1, defaults.size(), 'An unmapped answer must not prevent other matched assignments.');
+    System.assertEquals(null, defaults[0].picklistValueId);
+    System.assertEquals(Decimal.valueOf('12.5'), defaults[0].value);
+  }
+
+  @IsTest
+  static void rejectsConflictingAssignments() {
     String questionId = String.valueOf((Id) '0U4000000000001');
     ProductQuestionRecommendation__c first = assignment(questionId, '0tj000000000001AAA', 'Three phase', '0v6000000000001AAA', '3PH');
     ProductQuestionRecommendation__c conflict = assignment(questionId, '0tj000000000001AAA', 'Three phase', '0v6000000000002AAA', '1PH');
-    for (String answer : new List<String>{ 'Unsupported', 'Three phase' }) {
-      try {
-        PwPLPController.resolveGuidedAttributeDefaults(
-          new List<ProductQuestionRecommendation__c>{ first, conflict },
-          new Map<String, Object>{ questionId => answer }
-        );
-        System.assert(false, 'Missing or conflicting assignments must be reported.');
-      } catch (AuraHandledException expected) {
-        System.assertNotEquals(null, expected);
-      }
+    try {
+      PwPLPController.resolveGuidedAttributeDefaults(
+        new List<ProductQuestionRecommendation__c>{ first, conflict },
+        new Map<String, Object>{ questionId => 'Three phase' }
+      );
+      System.assert(false, 'Conflicting assignments must be reported.');
+    } catch (AuraHandledException expected) {
+      System.assertNotEquals(null, expected);
     }
   }
 
@@ -561,6 +581,12 @@ private class PwPLPControllerTest {
     try {
       PwPLPController.saveConfiguration(Test.getStandardPricebookId(), 'context', 'ref_1');
       System.assert(false, 'The transaction must be a quote.');
+    } catch (AuraHandledException expected) {
+      System.assertNotEquals(null, expected);
+    }
+    try {
+      PwPLPController.saveConfiguration((Id) '0Q0000000000001', 'context', 'ref_1');
+      System.assert(false, 'A configuration still requires an existing quote.');
     } catch (AuraHandledException expected) {
       System.assertNotEquals(null, expected);
     }

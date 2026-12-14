@@ -505,8 +505,26 @@ describe('c-pw-p-l-p-container', () => {
             });
         });
 
-        it('shows mapping errors before opening the flow', async () => {
-            getGuidedAttributeDefaults.mockRejectedValue({ body: { message: 'No matching attribute assignment.' } });
+        it('opens the normal configurator without overrides for an unmapped answer', async () => {
+            getGuidedQuestions.mockResolvedValue([
+                { id: 'voltage', dataType: 'Multiselect', options: ['Unmapped voltage'] }
+            ]);
+            getConfiguratorContext.mockResolvedValue(context);
+            getGuidedAttributeDefaults.mockResolvedValue([]);
+            const element = await mount();
+            element.shadowRoot.querySelector('[data-question-id="voltage"]')
+                .dispatchEvent(new CustomEvent('change', { detail: { value: ['Unmapped voltage'] } }));
+            await flush();
+            element.shadowRoot.querySelector('.configure-button').click();
+            await flush();
+            expect(element.shadowRoot.querySelector('lightning-flow').flowInputVariables).toEqual([
+                { name: 'configuratorContext', type: 'Apex', value: context }
+            ]);
+            expect(element.shadowRoot.textContent).not.toContain('Unable to configure');
+        });
+
+        it('still shows invalid mapping errors before opening the flow', async () => {
+            getGuidedAttributeDefaults.mockRejectedValue({ body: { message: 'An assigned picklist value is unavailable.' } });
             getGuidedQuestions.mockResolvedValue([
                 { id: 'voltage', developerName: 'Whatistherequiredvoltage', dataType: 'Multiselect', options: ['120/240 V, three-phase'] }
             ]);
@@ -517,7 +535,7 @@ describe('c-pw-p-l-p-container', () => {
             element.shadowRoot.querySelector('.configure-button').click();
             await flush();
             expect(getConfiguratorContext).not.toHaveBeenCalled();
-            expect(element.shadowRoot.textContent).toContain('No matching attribute assignment.');
+            expect(element.shadowRoot.textContent).toContain('An assigned picklist value is unavailable.');
         });
 
         it('launches the configurator flow once and preserves catalog state on return', async () => {

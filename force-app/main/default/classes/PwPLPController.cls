@@ -151,8 +151,6 @@ public with sharing class PwPLPController {
     List<ProductQuestionRecommendation__c> mappings, Map<String, Object> answers
   ) {
     Map<Id, GuidedAttributeDefault> defaults = new Map<Id, GuidedAttributeDefault>();
-    Set<Id> answeredQuestions = new Set<Id>();
-    Set<Id> matchedQuestions = new Set<Id>();
     for (ProductQuestionRecommendation__c mapping : mappings) {
       Object answer = answers.get(String.valueOf(mapping.AssessmentQuestion__c));
       if (answer instanceof List<Object>) {
@@ -166,7 +164,6 @@ public with sharing class PwPLPController {
           !(answer instanceof Decimal) && !(answer instanceof Integer)) {
         throw new AuraHandledException('A guided answer is invalid.');
       }
-      answeredQuestions.add(mapping.AssessmentQuestion__c);
       if (mapping.AssessmentQuestion__r.ActiveVersionId == null ||
           !mapping.AssessmentQuestion__r.ActiveVersion.IsActive ||
           !mapping.AttributeDefinition__r.IsActive ||
@@ -208,16 +205,12 @@ public with sharing class PwPLPController {
       } else {
         throw new AuraHandledException('Only picklist and numeric attribute assignments are supported.');
       }
-      matchedQuestions.add(mapping.AssessmentQuestion__c);
       GuidedAttributeDefault existing = defaults.get(item.attributeId);
       if (existing != null && (existing.picklistValueId != item.picklistValueId ||
           !String.valueOf(existing.value).equals(String.valueOf(item.value)))) {
         throw new AuraHandledException('Guided answers assign conflicting values to the same attribute. Contact your administrator.');
       }
       defaults.put(item.attributeId, item);
-    }
-    if (!matchedQuestions.containsAll(answeredQuestions)) {
-      throw new AuraHandledException('A guided answer has no matching attribute assignment for this product.');
     }
     return defaults.values();
   }

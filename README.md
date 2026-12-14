@@ -94,7 +94,9 @@ attribute**. For example, map `120/240 V, three-phase` to the choice with stored
 value `120/240_3PH`. Use **Exact**, not **Minimum kW**. Numeric mappings assign
 the numeric answer directly. Multiselect questions use the first selected value
 in the control's returned array. Unanswered questions leave initial defaults
-unchanged; conflicting mappings and unmatched answered questions report errors.
+unchanged. Answers without a matching assignment also leave the product's normal
+attribute defaults unchanged and do not prevent configuration or other matched
+assignments. Conflicting or invalid mappings still report errors.
 
 The configurator waits for the matching new root and runtime attribute choices,
 then sends the real picklist value ID or numeric value once through the same
@@ -111,10 +113,11 @@ together. Standard metadata field access remains required for user-mode queries.
 Then create/check the applicable mappings; the previous voltage-specific
 defaulting is replaced and will not run without them. Local LWC tests cover
 defaulting and the existing save path. The complete feature was deployed to
-`generac-rcatest` with 14 passing Apex tests and 75.18% controller coverage.
-The checkbox was verified in the org, but no active assignment mappings were
-enabled at deployment. A live check of the displayed attribute, saved line
-attribute, and reopening is still required after enabling the mappings.
+`generac-rcatest`; the unmatched-answer fallback passed 15 Apex tests with
+76.03% controller coverage. Read-only checks on the 2.2L Diesel product verified
+that an unmapped single-phase answer returns no overrides and the mapped
+three-phase answer still assigns its stored picklist value. A live check of the
+displayed attribute, saved line attribute, and reopening is still required.
 
 Deploy `PwPLPController`, `pwPLPContainer`, and the updated
 `pwFullScreenCatalog` bundle and Product Catalog Tab Access permission set
