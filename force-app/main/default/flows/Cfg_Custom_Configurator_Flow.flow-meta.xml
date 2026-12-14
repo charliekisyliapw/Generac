@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Flow xmlns="http://soap.sforce.com/2006/04/metadata">
     <apiVersion>68.0</apiVersion>
+    <environments>Default</environments>
     <interviewLabel>Custom Layout Configurator Flow {!$Flow.CurrentDateTime}</interviewLabel>
     <label>Custom Layout Configurator Flow</label>
     <processMetadataValues>
@@ -24,6 +25,32 @@
         <allowBack>true</allowBack>
         <allowFinish>true</allowFinish>
         <allowPause>true</allowPause>
+        <fields>
+            <name>Header</name>
+            <extensionName>runtime_industries_cfg:transactionHeader</extensionName>
+            <fieldType>ComponentInstance</fieldType>
+            <inputParameters>
+                <name>transactionRecord</name>
+                <value>
+                    <elementReference>S01_DataManager.transactionRecord</elementReference>
+                </value>
+            </inputParameters>
+            <inputParameters>
+                <name>messages</name>
+                <value>
+                    <elementReference>S01_DataManager.messages</elementReference>
+                </value>
+            </inputParameters>
+            <inputParameters>
+                <name>areMessagesFixed</name>
+                <value>
+                    <elementReference>S01_DataManager.areMessagesFixed</elementReference>
+                </value>
+            </inputParameters>
+            <inputsOnNextNavToAssocScrn>UseStoredValues</inputsOnNextNavToAssocScrn>
+            <isRequired>true</isRequired>
+            <storeOutputAutomatically>true</storeOutputAutomatically>
+        </fields>
         <fields>
             <name>S01_DataManager</name>
             <extensionName>runtime_industries_cfg:dataManager</extensionName>
@@ -238,6 +265,68 @@
                 <name>salesTransactionItems</name>
                 <value>
                     <elementReference>S01_DataManager.salesTransactionItems</elementReference>
+                </value>
+            </inputParameters>
+            <inputsOnNextNavToAssocScrn>UseStoredValues</inputsOnNextNavToAssocScrn>
+            <isRequired>true</isRequired>
+            <storeOutputAutomatically>true</storeOutputAutomatically>
+        </fields>
+        <fields>
+            <name>Footer</name>
+            <extensionName>runtime_industries_cfg:actionFooter</extensionName>
+            <fieldType>ComponentInstance</fieldType>
+            <inputParameters>
+                <name>isInstantPricingEnabled</name>
+                <value>
+                    <elementReference>S01_DataManager.isInstantPricingEnabled</elementReference>
+                </value>
+            </inputParameters>
+            <inputParameters>
+                <name>messages</name>
+                <value>
+                    <elementReference>S01_DataManager.messages</elementReference>
+                </value>
+            </inputParameters>
+            <inputParameters>
+                <name>navigationRoute</name>
+                <value>
+                    <elementReference>S01_DataManager.navigationRoute</elementReference>
+                </value>
+            </inputParameters>
+            <inputParameters>
+                <name>isNonBlockingEnabled</name>
+                <value>
+                    <elementReference>S01_DataManager.isNonBlockingEnabled</elementReference>
+                </value>
+            </inputParameters>
+            <inputParameters>
+                <name>isDesignTime</name>
+                <value>
+                    <elementReference>S01_DataManager.isDesignTime</elementReference>
+                </value>
+            </inputParameters>
+            <inputParameters>
+                <name>isClassContext</name>
+                <value>
+                    <elementReference>S01_DataManager.isClassContext</elementReference>
+                </value>
+            </inputParameters>
+            <inputParameters>
+                <name>isProductValidationEnabled</name>
+                <value>
+                    <elementReference>S01_DataManager.isProductValidationEnabled</elementReference>
+                </value>
+            </inputParameters>
+            <inputParameters>
+                <name>isInstantPricingToggleEnabled</name>
+                <value>
+                    <elementReference>S01_DataManager.isInstantPricingToggleEnabled</elementReference>
+                </value>
+            </inputParameters>
+            <inputParameters>
+                <name>isApiInProgress</name>
+                <value>
+                    <elementReference>S01_DataManager.isApiInProgress</elementReference>
                 </value>
             </inputParameters>
             <inputsOnNextNavToAssocScrn>UseStoredValues</inputsOnNextNavToAssocScrn>

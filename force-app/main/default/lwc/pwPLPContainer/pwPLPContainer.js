@@ -3,6 +3,7 @@ import getCatalogs from '@salesforce/apex/PwPLPController.getCatalogs';
 import getCategories from '@salesforce/apex/PwPLPController.getCategories';
 import getProducts from '@salesforce/apex/PwPLPController.getProducts';
 import getConfiguratorContext from '@salesforce/apex/PwPLPController.getConfiguratorContext';
+import saveConfiguration from '@salesforce/apex/PwPLPController.saveConfiguration';
 import getGuidedQuestions from '@salesforce/apex/PwPLPController.getGuidedQuestions';
 
 const PAGE_SIZE = 24;
@@ -85,6 +86,8 @@ export default class PwPLPContainer extends LightningElement {
     configureError;
     configuratorError;
     configuratorNotice;
+    savePending = false;
+    saveAttempted = false;
     pendingFocus;
     catalogs = [];
     categories = [];
@@ -477,6 +480,8 @@ export default class PwPLPContainer extends LightningElement {
             }
             this.configuringProduct = product;
             this.configuratorError = undefined;
+            this.savePending = false;
+            this.saveAttempted = false;
             this.configuratorInputs = [{ name: 'configuratorContext', type: 'Apex', value: context }];
             this.pendingFocus = '[data-id="back-to-catalog"]';
             // eslint-disable-next-line no-console
@@ -499,14 +504,52 @@ export default class PwPLPContainer extends LightningElement {
         // eslint-disable-next-line no-console
         console.log('[Configure] Flow status:', status);
         if (status === 'FINISHED' || status === 'FINISHED_SCREEN') {
-            this.closeConfigurator(`Configuration for ${this.configuringProduct.name} finished.`);
+            if (!this.savePending) {
+                this.closeConfigurator();
+            }
         } else if (status === 'ERROR') {
             this.configuratorError = 'The configurator could not be started or completed. Return to the catalog and try again, or contact your Salesforce administrator.';
         }
     }
 
+    async handleConfiguratorSave(event) {
+        event.stopPropagation();
+        if (this.saveAttempted || this.savePending) {
+            return;
+        }
+        const detail = event.detail;
+        const context = this.configuratorInputs?.[0]?.value;
+        const transaction = detail?.transactionContext?.SalesTransaction;
+        if (!detail?.transactionContextId || !context?.transactionLineId ||
+            transaction?.length !== 1 || transaction[0].id !== this.quoteId) {
+            this.configuratorError = 'The configuration session does not match this quote. Return to the catalog and try again.';
+            return;
+        }
+        this.saveAttempted = true;
+        this.savePending = true;
+        this.configuratorError = undefined;
+        try {
+            const error = await saveConfiguration({
+                quoteId: this.quoteId,
+                contextId: detail.transactionContextId,
+                rootReference: context.transactionLineId
+            });
+            if (error) {
+                this.configuratorError = error;
+            } else {
+                this.closeConfigurator(`Configuration for ${this.configuringProduct.name} saved.`);
+            }
+        } catch (error) {
+            this.configuratorError = `Save could not be confirmed: ${messageFor(error)} Check the quote before trying again.`;
+        } finally {
+            this.savePending = false;
+        }
+    }
+
     handleBackToCatalog() {
-        this.closeConfigurator();
+        if (!this.savePending) {
+            this.closeConfigurator();
+        }
     }
 
     closeConfigurator(notice) {

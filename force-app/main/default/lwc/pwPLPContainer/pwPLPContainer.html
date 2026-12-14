@@ -3,7 +3,7 @@
         <section class="configurator" aria-labelledby="configurator-title">
             <header class="configurator-heading">
                 <button type="button" class="back-button" data-id="back-to-catalog"
-                    onclick={handleBackToCatalog}>
+                    onclick={handleBackToCatalog} disabled={savePending}>
                     <lightning-icon icon-name="utility:back" size="x-small" alternative-text="">
                     </lightning-icon>
                     Back to catalog
@@ -17,6 +17,7 @@
                 flow-api-name={configuratorFlow}
                 flow-input-variables={configuratorInputs}
                 flow-finish-behavior="NONE"
+                onsave={handleConfiguratorSave}
                 onstatuschange={handleConfiguratorStatus}>
             </lightning-flow>
         </section>

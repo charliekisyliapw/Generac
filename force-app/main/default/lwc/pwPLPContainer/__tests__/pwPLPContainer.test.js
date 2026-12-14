@@ -4,12 +4,14 @@ import getCatalogs from '@salesforce/apex/PwPLPController.getCatalogs';
 import getCategories from '@salesforce/apex/PwPLPController.getCategories';
 import getProducts from '@salesforce/apex/PwPLPController.getProducts';
 import getConfiguratorContext from '@salesforce/apex/PwPLPController.getConfiguratorContext';
+import saveConfiguration from '@salesforce/apex/PwPLPController.saveConfiguration';
 import getGuidedQuestions from '@salesforce/apex/PwPLPController.getGuidedQuestions';
 
 jest.mock('@salesforce/apex/PwPLPController.getCatalogs', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/PwPLPController.getCategories', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/PwPLPController.getProducts', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/PwPLPController.getConfiguratorContext', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/PwPLPController.saveConfiguration', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/PwPLPController.getGuidedQuestions', () => ({ default: jest.fn() }), { virtual: true });
 
 const flush = () => Array.from({ length: 10 }).reduce((promise) => promise.then(() => {}), Promise.resolve());
@@ -317,7 +319,28 @@ describe('c-pw-p-l-p-container', () => {
     });
 
     describe('Configure', () => {
-        const context = { transactionId: '0Q0000000000001', transactionLineId: 'ref_1', addedNodes: [{ id: 'ref_1' }] };
+        const context = {
+            transactionId: '0Q0000000000001',
+            transactionLineId: 'ref_1',
+            currentTransactionLineId: 'ref_1',
+            parentName: 'Quote',
+            origin: 'Quote',
+            addedNodes: [{
+                id: 'ref_1',
+                businessObjectType: 'QuoteLineItem',
+                salesTransactionItemSource: 'ref_1',
+                product: 'bundle',
+                pricebookEntry: 'price',
+                productSellingModel: 'model',
+                sellingModelType: 'OneTime',
+                unitPrice: 125,
+                quantity: 1
+            }],
+            contextId: null,
+            transactionLineGroupId: null,
+            explainabilityEnabled: false,
+            userContext: null
+        };
         let log;
 
         beforeEach(() => {
@@ -438,7 +461,76 @@ describe('c-pw-p-l-p-container', () => {
             flow.dispatchEvent(new CustomEvent('statuschange', { detail: { status: 'FINISHED' } }));
             await flush();
             expect(element.shadowRoot.querySelector('lightning-flow')).toBeNull();
-            expect(element.shadowRoot.querySelector('.notice').textContent).toBe('Configuration for Diesel Bundle finished.');
+            expect(element.shadowRoot.querySelector('.notice')).toBeNull();
+        });
+
+        it('saves the live context once and reports success only after confirmation', async () => {
+            getConfiguratorContext.mockResolvedValue(context);
+            let finishSave;
+            saveConfiguration.mockImplementation(() => new Promise((resolve) => { finishSave = resolve; }));
+            const element = await mount();
+            element.shadowRoot.querySelector('.configure-button').click();
+            await flush();
+            const flow = element.shadowRoot.querySelector('lightning-flow');
+            const detail = {
+                transactionContextId: 'live-context',
+                transactionContext: { SalesTransaction: [{ id: '0Q0000000000001' }] }
+            };
+            flow.dispatchEvent(new CustomEvent('save', { detail }));
+            flow.dispatchEvent(new CustomEvent('save', { detail }));
+            await flush();
+            expect(saveConfiguration).toHaveBeenCalledTimes(1);
+            expect(saveConfiguration).toHaveBeenCalledWith({
+                quoteId: '0Q0000000000001', contextId: 'live-context', rootReference: 'ref_1'
+            });
+            expect(element.shadowRoot.querySelector('[data-id="back-to-catalog"]').disabled).toBe(true);
+            expect(element.shadowRoot.querySelector('.notice')).toBeNull();
+            finishSave(null);
+            await flush();
+            expect(element.shadowRoot.querySelector('lightning-flow')).toBeNull();
+            expect(catalogSection(element).hidden).toBe(false);
+            expect(element.shadowRoot.querySelector('.notice').textContent).toBe('Configuration for Diesel Bundle saved.');
+        });
+
+        it('rejects mismatched contexts and does not retry an uncertain save', async () => {
+            getConfiguratorContext.mockResolvedValue(context);
+            saveConfiguration.mockRejectedValue({ body: { message: 'Save failed.' } });
+            const element = await mount();
+            element.shadowRoot.querySelector('.configure-button').click();
+            await flush();
+            const flow = element.shadowRoot.querySelector('lightning-flow');
+            flow.dispatchEvent(new CustomEvent('save', { detail: {
+                transactionContextId: 'live-context', transactionContext: { SalesTransaction: [{ id: 'other' }] }
+            } }));
+            expect(saveConfiguration).not.toHaveBeenCalled();
+            const detail = {
+                transactionContextId: 'live-context',
+                transactionContext: { SalesTransaction: [{ id: '0Q0000000000001' }] }
+            };
+            flow.dispatchEvent(new CustomEvent('save', { detail }));
+            await flush();
+            expect(element.shadowRoot.querySelector('.configurator [role="alert"]').textContent)
+                .toContain('Check the quote before trying again.');
+            flow.dispatchEvent(new CustomEvent('save', { detail }));
+            expect(saveConfiguration).toHaveBeenCalledTimes(1);
+        });
+
+        it('keeps the configurator open when persistence cannot be verified', async () => {
+            getConfiguratorContext.mockResolvedValue(context);
+            saveConfiguration.mockResolvedValue('The quote line was created, but its attributes could not be verified.');
+            const element = await mount();
+            element.shadowRoot.querySelector('.configure-button').click();
+            await flush();
+            const flow = element.shadowRoot.querySelector('lightning-flow');
+            flow.dispatchEvent(new CustomEvent('save', { detail: {
+                transactionContextId: 'live-context',
+                transactionContext: { SalesTransaction: [{ id: '0Q0000000000001' }] }
+            } }));
+            await flush();
+            expect(element.shadowRoot.querySelector('lightning-flow')).not.toBeNull();
+            expect(element.shadowRoot.querySelector('.configurator [role="alert"]').textContent)
+                .toContain('attributes could not be verified');
+            expect(element.shadowRoot.querySelector('.notice')).toBeNull();
         });
 
         it('shows launch errors in the catalog without opening the flow', async () => {

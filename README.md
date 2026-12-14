@@ -54,16 +54,23 @@ Configurable products show **Configure**. A product is configurable when
 `Cfg_Custom_Configurator_Flow` in place of the catalog with a
 `ProductConfig.ConfiguratorContext` for a new root line: the quote, a temporary
 `ref_` line ID, and one added node with the product, the quote price book's active
-entry in the quote currency, its selling model, and list price. No quote line is
-created before launch; the configurator's Data Manager owns saving. Back to
-catalog, or flow completion, returns to the catalog with its filters, search, and
-loaded products intact.
+entry in the quote currency, its selling model, and list price. The product's
+active default selling model is used when configured; without a default,
+multiple matching prices are reported as ambiguous. No quote line is
+created before launch. On Data Manager's save event, the launcher submits the
+live context through Place Sales Transaction, then checks the new line and its
+root attributes before reporting success and returning to the catalog. Numeric
+attribute values are compared numerically to allow equivalent decimal formats.
+Repeated save events in the same session are ignored. If a save cannot be confirmed, check the quote before
+starting another session; refreshing or reopening is not an idempotency guard.
+Back to catalog returns with its filters, search, and loaded products intact.
 
 Deploy `PwPLPController`, `pwPLPContainer`, and the updated
 `pwFullScreenCatalog` bundle and Product Catalog Tab Access permission set
 together. Users need Apex class access and read access to ProductCatalog,
-ProductCategory, ProductCategoryProduct, Product2, ProductAttributeDefinition,
-Quote, PricebookEntry, ProductSellingModel, the fields queried by the controller,
+ProductCategory, ProductCategoryProduct, Product2, ProductAttributeDefinition, AttributeDefinition,
+Quote, QuoteLineItem, QuoteLineItemAttribute, PricebookEntry, ProductSellingModel,
+ProductSellingModelOption, the fields queried by the controller, quote update access,
 and access to run the configurator flow. Guided Selling additionally requires
 read access to AssessmentQuestion, AssessmentQuestionVersion, and their queried fields,
 including the custom `AssessmentQuestion.Sequence__c` and

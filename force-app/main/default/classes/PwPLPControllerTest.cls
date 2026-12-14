@@ -288,26 +288,64 @@ private class PwPLPControllerTest {
     );
     insert quote;
 
-    Map<String, Object> context = PwPLPController.getConfiguratorContext(
+    ProductConfig.ConfiguratorContext context = PwPLPController.getConfiguratorContext(
       quote.Id,
       bundle.Id
     );
-    String lineId = (String) context.get('transactionLineId');
-    System.assertEquals(quote.Id, context.get('transactionId'));
+    String lineId = context.transactionLineId;
+    System.assertEquals(String.valueOf(quote.Id), context.transactionId);
     System.assert(lineId.startsWith('ref_'), 'A new root line uses a ref id.');
-    List<Object> nodes = (List<Object>) context.get('addedNodes');
+    System.assertEquals(lineId, context.currentTransactionLineId);
+    System.assertEquals('Quote', context.parentName);
+    System.assertEquals('Quote', context.origin);
+    System.assertEquals(false, context.explainabilityEnabled);
+    System.assertEquals(null, context.contextId);
+    System.assertEquals(null, context.transactionLineGroupId);
+    Map<String, Object> serializedContext = (Map<String, Object>) JSON.deserializeUntyped(JSON.serialize(context));
+    System.assertEquals(null, serializedContext.get('userContext'));
+    List<ProductConfig.SalesTransactionItem> nodes = context.addedNodes;
     System.assertEquals(1, nodes.size());
-    Map<String, Object> node = (Map<String, Object>) nodes[0];
-    System.assertEquals(lineId, node.get('id'));
-    System.assertEquals(bundle.Id, node.get('product'));
-    System.assertEquals(entry.Id, node.get('pricebookEntry'));
-    System.assertEquals('QuoteLineItem', node.get('businessObjectType'));
-    System.assertEquals(1, node.get('quantity'));
+    ProductConfig.SalesTransactionItem node = nodes[0];
+    System.assertEquals(lineId, node.id);
+    System.assertEquals(lineId, node.salesTransactionItemSource);
+    System.assertEquals(String.valueOf(bundle.Id), node.product);
+    System.assertEquals(String.valueOf(entry.Id), node.pricebookEntry);
+    System.assertEquals('QuoteLineItem', node.businessObjectType);
+    System.assertEquals(1, node.quantity);
+    System.assertEquals(125, node.unitPrice);
     System.assertEquals(
       0,
       [SELECT COUNT() FROM QuoteLineItem WHERE QuoteId = :quote.Id],
       'Launching the configurator must not create quote lines.'
     );
+
+    ProductSellingModel defaultModel = new ProductSellingModel(
+      Name = 'Default model', SellingModelType = 'OneTime', Status = 'Active'
+    );
+    insert defaultModel;
+    ProductSellingModelOption defaultOption = new ProductSellingModelOption(
+      Product2Id = bundle.Id, ProductSellingModelId = defaultModel.Id, IsDefault = true
+    );
+    insert defaultOption;
+    PricebookEntry defaultEntry = new PricebookEntry(
+      Pricebook2Id = pricebookId, Product2Id = bundle.Id, ProductSellingModelId = defaultModel.Id,
+      UnitPrice = 240, IsActive = true
+    );
+    insert defaultEntry;
+    context = PwPLPController.getConfiguratorContext(quote.Id, bundle.Id);
+    System.assertEquals(String.valueOf(defaultEntry.Id), context.addedNodes[0].pricebookEntry);
+    System.assertEquals(String.valueOf(defaultModel.Id), context.addedNodes[0].productSellingModel);
+    System.assertEquals('OneTime', context.addedNodes[0].sellingModelType);
+    System.assertEquals(240, context.addedNodes[0].unitPrice);
+
+    defaultOption.IsDefault = false;
+    update defaultOption;
+    try {
+      PwPLPController.getConfiguratorContext(quote.Id, bundle.Id);
+      System.assert(false, 'Ambiguous prices must not be selected arbitrarily.');
+    } catch (AuraHandledException expected) {
+      System.assertNotEquals(null, expected);
+    }
 
     Product2 simple = [SELECT Id FROM Product2 WHERE Name = 'Match 01'];
     try {
@@ -322,6 +360,33 @@ private class PwPLPControllerTest {
     } catch (AuraHandledException expected) {
       System.assertNotEquals(null, expected);
     }
+  }
+
+  @IsTest
+  static void rejectsInvalidConfiguratorSaveSessions() {
+    try {
+      PwPLPController.saveConfiguration(null, 'context', 'ref_1');
+      System.assert(false, 'A quote is required.');
+    } catch (AuraHandledException expected) {
+      System.assertNotEquals(null, expected);
+    }
+    try {
+      PwPLPController.saveConfiguration(Test.getStandardPricebookId(), 'context', 'ref_1');
+      System.assert(false, 'The transaction must be a quote.');
+    } catch (AuraHandledException expected) {
+      System.assertNotEquals(null, expected);
+    }
+  }
+
+  @IsTest
+  static void comparesSavedNumericAttributesByValue() {
+    System.assertEquals(true, PwPLPController.savedAttributeMatches('10', '10.0', 'Number'));
+    System.assertEquals(true, PwPLPController.savedAttributeMatches('10.00', '10', 'Currency'));
+    System.assertEquals(true, PwPLPController.savedAttributeMatches('1.50', '1.5', 'Percent'));
+    System.assertEquals(false, PwPLPController.savedAttributeMatches('10', '11.0', 'Number'));
+    System.assertEquals(false, PwPLPController.savedAttributeMatches('1', '1.0', 'Picklist'));
+    System.assertEquals(false, PwPLPController.savedAttributeMatches('10', null, 'Number'));
+    System.assertEquals(false, PwPLPController.savedAttributeMatches('invalid', '10.0', 'Number'));
   }
 
   @IsTest

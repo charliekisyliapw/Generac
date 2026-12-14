@@ -240,7 +240,7 @@ public with sharing class PwPLPController {
    * configurator's Data Manager creates on the quote only when the user saves.
    */
   @AuraEnabled
-  public static Map<String, Object> getConfiguratorContext(
+  public static ProductConfig.ConfiguratorContext getConfiguratorContext(
     Id quoteId,
     Id productId
   ) {
@@ -286,48 +286,217 @@ public with sharing class PwPLPController {
       ? (String) quotes[0].get('CurrencyIsoCode')
       : null;
 
+    List<ProductSellingModelOption> defaultModels = [
+      SELECT ProductSellingModelId, ProductSellingModel.Status
+      FROM ProductSellingModelOption
+      WHERE Product2Id = :productId AND IsDefault = TRUE
+      WITH USER_MODE
+      LIMIT 2
+    ];
+    if (defaultModels.size() > 1) {
+      throw new AuraHandledException('This product has multiple default selling models.');
+    }
+    Id defaultModelId = defaultModels.isEmpty()
+      ? null
+      : defaultModels[0].ProductSellingModelId;
+    if (!defaultModels.isEmpty() && defaultModels[0].ProductSellingModel.Status != 'Active') {
+      throw new AuraHandledException('This product\'s default selling model is not active.');
+    }
     List<PricebookEntry> entries = Database.queryWithBinds(
-      'SELECT Id, UnitPrice, ProductSellingModelId, ProductSellingModel.SellingModelType' +
+      'SELECT Id, UnitPrice, ProductSellingModelId, ProductSellingModel.Status,' +
+        ' ProductSellingModel.SellingModelType, ProductSellingModel.PricingTermUnit' +
         ' FROM PricebookEntry WHERE Product2Id = :productId' +
         ' AND Pricebook2Id = :pricebookId AND IsActive = TRUE' +
         (multiCurrency ? ' AND CurrencyIsoCode = :currencyCode' : '') +
-        ' ORDER BY ProductSellingModelId NULLS LAST, Id LIMIT 1',
+        (defaultModelId == null ? '' : ' AND ProductSellingModelId = :defaultModelId') +
+        ' ORDER BY Id LIMIT 2',
       new Map<String, Object>{
         'productId' => productId,
         'pricebookId' => pricebookId,
-        'currencyCode' => currencyCode
+        'currencyCode' => currencyCode,
+        'defaultModelId' => defaultModelId
       },
       AccessLevel.USER_MODE
     );
     if (entries.isEmpty()) {
       throw new AuraHandledException(
-        'This product has no active price in the quote\'s price book' +
+        'This product has no active price' +
+          (defaultModelId == null ? '' : ' for its default selling model') +
+          ' in the quote\'s price book' +
           (multiCurrency ? ' for ' + currencyCode : '') +
           '.'
       );
     }
+    if (entries.size() > 1) {
+      throw new AuraHandledException(
+        'This product has multiple matching prices. Review its selling model and price book.'
+      );
+    }
     PricebookEntry entry = entries[0];
+    if (entry.ProductSellingModelId != null && entry.ProductSellingModel.Status != 'Active') {
+      throw new AuraHandledException('This product\'s selling model is not active.');
+    }
 
     String refId = 'ref_' + UUID.randomUUID().toString().replace('-', '_');
-    Map<String, Object> node = new Map<String, Object>{
-      'id' => refId,
-      'businessObjectType' => 'QuoteLineItem',
-      'salesTransactionItemSource' => refId,
-      'product' => product.Id,
-      'productName' => product.Name,
-      'productCode' => product.ProductCode,
-      'productBasedOn' => product.BasedOnId,
-      'pricebookEntry' => entry.Id,
-      'productSellingModel' => entry.ProductSellingModelId,
-      'sellingModelType' => entry.ProductSellingModel?.SellingModelType,
-      'unitPrice' => entry.UnitPrice,
-      'quantity' => 1
+    ProductConfig.SalesTransactionItem node = new ProductConfig.SalesTransactionItem();
+    node.id = refId;
+    node.businessObjectType = 'QuoteLineItem';
+    node.salesTransactionItemSource = refId;
+    node.product = product.Id;
+    node.productName = product.Name;
+    node.productCode = product.ProductCode;
+    node.productBasedOn = product.BasedOnId;
+    node.pricebookEntry = entry.Id;
+    node.productSellingModel = entry.ProductSellingModelId;
+    node.sellingModelType = entry.ProductSellingModel?.SellingModelType;
+    node.pricingTermUnit = entry.ProductSellingModel?.PricingTermUnit;
+    node.unitPrice = entry.UnitPrice;
+    node.quantity = 1;
+
+    ProductConfig.ConfiguratorContext context = new ProductConfig.ConfiguratorContext();
+    context.transactionId = quoteId;
+    context.transactionLineId = refId;
+    context.currentTransactionLineId = refId;
+    context.parentName = 'Quote';
+    context.origin = 'Quote';
+    context.addedNodes = new List<ProductConfig.SalesTransactionItem>{ node };
+    context.contextId = null;
+    context.transactionLineGroupId = null;
+    context.explainabilityEnabled = false;
+    return context;
+  }
+
+  @AuraEnabled
+  public static String saveConfiguration(Id quoteId, String contextId, String rootReference) {
+    if (quoteId == null || quoteId.getSObjectType() != Quote.SObjectType ||
+        String.isBlank(contextId) || String.isBlank(rootReference) ||
+        !rootReference.startsWith('ref_')) {
+      throw new AuraHandledException('The configuration session is invalid.');
+    }
+    List<Quote> quotes = [SELECT Id FROM Quote WHERE Id = :quoteId WITH USER_MODE LIMIT 1];
+    if (quotes.isEmpty() || !Quote.SObjectType.getDescribe().isUpdateable()) {
+      throw new AuraHandledException('The quote is unavailable or cannot be updated.');
+    }
+
+    Map<String, Object> input = new Map<String, Object>{
+      'contextId' => contextId,
+      'queryPaths' => new List<Object>{
+        new Map<String, Object>{
+          'dataPath' => new List<String>{ String.valueOf(quoteId), rootReference }
+        }
+      }
     };
-    return new Map<String, Object>{
-      'transactionId' => quoteId,
-      'transactionLineId' => refId,
-      'addedNodes' => new List<Object>{ node }
-    };
+    Map<String, Object> contextResult = new Context.IndustriesContext()
+      .queryContextRecordsAndChildren(input);
+    if (contextResult.get('isSuccess') != true) {
+      throw new AuraHandledException('The configuration session could not be verified.');
+    }
+    List<Object> paths = (List<Object>) contextResult.get('queryResults');
+    if (paths == null || paths.size() != 1) {
+      throw new AuraHandledException('The configuration does not belong to this quote.');
+    }
+    Map<String, Object> path = (Map<String, Object>) paths[0];
+    Map<String, Object> representation = (Map<String, Object>) path.get('queryResultLeanerRepresentation');
+    List<Object> roots = representation == null ? null : (List<Object>) representation.get('queryRecords');
+    if (roots == null || roots.size() != 1) {
+      throw new AuraHandledException('The configured root line could not be verified.');
+    }
+    Map<String, Object> root = (Map<String, Object>) roots[0];
+    Map<String, Object> record = (Map<String, Object>) root.get('record');
+    if (record == null || record.get('contextDataRecordId') != rootReference ||
+        record.get('businessObjectType') != 'QuoteLineItem') {
+      throw new AuraHandledException('The configured root line could not be verified.');
+    }
+    Map<String, Object> values = (Map<String, Object>) record.get('attributesAndValues');
+    Id productId = (Id) values.get('Product');
+    Map<Id, String> expectedAttributes = new Map<Id, String>();
+    for (Object childValue : (List<Object>) root.get('childQueryRecords')) {
+      Map<String, Object> child = (Map<String, Object>) childValue;
+      Map<String, Object> childRecord = (Map<String, Object>) child.get('record');
+      if (childRecord.get('businessObjectType') == 'QuoteLineItemAttribute') {
+        Map<String, Object> attribute = (Map<String, Object>) childRecord.get('attributesAndValues');
+        Id definitionId = (Id) attribute.get('AttributeKey');
+        if (definitionId == null || expectedAttributes.containsKey(definitionId)) {
+          throw new AuraHandledException('The configured attributes could not be verified.');
+        }
+        Object attributeValue = attribute.get('AttributeValue');
+        expectedAttributes.put(definitionId, attributeValue == null ? null : String.valueOf(attributeValue));
+      }
+    }
+
+    Set<Id> previousIds = new Map<Id, QuoteLineItem>([
+      SELECT Id FROM QuoteLineItem
+      WHERE QuoteId = :quoteId AND Product2Id = :productId
+      WITH USER_MODE
+    ]).keySet();
+    RevSalesTrxn.RecordResource quoteRecord = new RevSalesTrxn.RecordResource(
+      Quote.SObjectType, 'PATCH', quoteId
+    );
+    RevSalesTrxn.GraphRequest graph = new RevSalesTrxn.GraphRequest(
+      'updateQuote',
+      new List<RevSalesTrxn.RecordWithReferenceRequest>{
+        new RevSalesTrxn.RecordWithReferenceRequest('refQuote', quoteRecord)
+      }
+    );
+    RevSalesTrxn.ConfigurationOptionsInput options = new RevSalesTrxn.ConfigurationOptionsInput();
+    options.validateProductCatalog = true;
+    options.validateAmendRenewCancel = true;
+    options.executeConfigurationRules = true;
+    options.addDefaultConfiguration = false;
+    RevSalesTrxn.PlaceSalesTransactionResponse response = RevSalesTrxn.PlaceSalesTransactionExecutor.execute(
+      graph, RevSalesTrxn.PricingPreferenceEnum.SYSTEM,
+      RevSalesTrxn.ConfigurationExecutionEnum.FORCE, options, contextId
+    );
+    if (response == null || response.isSuccess != true ||
+        response.salesTransactionId != String.valueOf(quoteId) ||
+        String.isNotBlank(response.statusUrl)) {
+      return 'The save could not be confirmed. Check the quote before trying again. ' +
+        (response == null ? '' : JSON.serialize(response.errorResponse));
+    }
+
+    List<QuoteLineItem> newLines = [
+      SELECT Id FROM QuoteLineItem
+      WHERE QuoteId = :quoteId AND Product2Id = :productId AND Id NOT IN :previousIds
+      WITH USER_MODE
+    ];
+    if (newLines.size() != 1) {
+      return 'The save was submitted, but the new quote line could not be verified. Check the quote before trying again.';
+    }
+    Id savedLineId = newLines[0].Id;
+    Map<Id, QuoteLineItemAttribute> savedAttributes = new Map<Id, QuoteLineItemAttribute>();
+    for (QuoteLineItemAttribute attribute : [
+      SELECT AttributeDefinitionId, AttributeDefinition.DataType, AttributeValue FROM QuoteLineItemAttribute
+      WHERE QuoteLineItemId = :savedLineId WITH USER_MODE
+    ]) {
+      savedAttributes.put(attribute.AttributeDefinitionId, attribute);
+    }
+    for (Id definitionId : expectedAttributes.keySet()) {
+      if (!savedAttributes.containsKey(definitionId) ||
+          !savedAttributeMatches(
+            expectedAttributes.get(definitionId),
+            savedAttributes.get(definitionId).AttributeValue,
+            savedAttributes.get(definitionId).AttributeDefinition.DataType
+          )) {
+        return 'The quote line was created, but its attributes could not be verified. Check the quote before trying again.';
+      }
+    }
+    return null;
+  }
+
+  @TestVisible
+  private static Boolean savedAttributeMatches(String expected, String actual, String dataType) {
+    if (expected == actual) {
+      return true;
+    }
+    if (expected == null || actual == null ||
+        !new Set<String>{ 'Number', 'Currency', 'Percent' }.contains(dataType)) {
+      return false;
+    }
+    try {
+      return Decimal.valueOf(expected) == Decimal.valueOf(actual);
+    } catch (System.TypeException e) {
+      return false;
+    }
   }
 
   // Mirrors the standard discovery rule: products that allow configuration during sale and are
