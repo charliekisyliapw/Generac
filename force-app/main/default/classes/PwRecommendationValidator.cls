@@ -20,6 +20,7 @@ public without sharing class PwRecommendationValidator {
         record.AssessmentQuestion__c == oldRecord.AssessmentQuestion__c &&
         record.AttributeDefinition__c == oldRecord.AttributeDefinition__c &&
         record.AttributePicklistValue__c == oldRecord.AttributePicklistValue__c &&
+        record.Comparison_Mode__c == oldRecord.Comparison_Mode__c &&
         (record.QuestionAnswerValue__c == null
           ? oldRecord.QuestionAnswerValue__c == null
           : record.QuestionAnswerValue__c.equals(oldRecord.QuestionAnswerValue__c))
@@ -77,6 +78,18 @@ public without sharing class PwRecommendationValidator {
     Map<Id, Map<Id, PwEffectiveProductAttributes.Attribute>> effective = PwEffectiveProductAttributes.getForProducts(
       productIds
     );
+    Set<Id> ratingIds = new Set<Id>();
+    for (ProductQuestionRecommendation__c record : toValidate) {
+      if (record.Comparison_Mode__c == 'Minimum_kW') {
+        PwEffectiveProductAttributes.Attribute attribute = effective.get(record.Product__c)?.get(record.AttributeDefinition__c);
+        if (attribute != null) {
+          ratingIds.addAll(attribute.picklistValueIds);
+        }
+      }
+    }
+    Map<Id, AttributePicklistValue> ratings = new Map<Id, AttributePicklistValue>([
+      SELECT Id, Value FROM AttributePicklistValue WHERE Id IN :ratingIds WITH USER_MODE
+    ]);
 
     Set<String> occupied = new Set<String>();
     for (ProductQuestionRecommendation__c existing : [
@@ -86,7 +99,8 @@ public without sharing class PwRecommendationValidator {
         AttributeDefinition__c,
         AttributePicklistValue__c,
         AttributePicklistValue__r.Value,
-        QuestionAnswerValue__c
+        QuestionAnswerValue__c,
+        Comparison_Mode__c
       FROM ProductQuestionRecommendation__c
       WHERE
         Product__c IN :productIds
@@ -115,7 +129,42 @@ public without sharing class PwRecommendationValidator {
         );
         continue;
       }
-      if (definition.DataType == 'Picklist') {
+      String questionType = String.isBlank(question.ActiveVersion?.DataType)
+        ? question.DataType
+        : question.ActiveVersion.DataType;
+      if (record.Comparison_Mode__c == 'Minimum_kW') {
+        if (
+          definition.DataType != 'Picklist' ||
+          !NUMERIC_QUESTIONS.contains(questionType) ||
+          record.AttributePicklistValue__c != null ||
+          !String.isBlank(record.QuestionAnswerValue__c) ||
+          actual.picklistValueIds.isEmpty()
+        ) {
+          record.addError('Minimum kW requires a numeric question, a supported picklist, and no specific value or answer.');
+          continue;
+        }
+        Boolean validRatings = true;
+        for (Id ratingId : actual.picklistValueIds) {
+          AttributePicklistValue rating = ratings.get(ratingId);
+          if (rating == null) {
+            validRatings = false;
+            break;
+          }
+          try {
+            PwGuidedProductFilter.parseKilowattRating(rating.Value);
+          } catch (AuraHandledException e) {
+            validRatings = false;
+            break;
+          }
+        }
+        if (!validRatings) {
+          record.addError('Every supported power rating must be a number followed by kW.');
+          continue;
+        }
+      } else if (record.Comparison_Mode__c != null && record.Comparison_Mode__c != 'Exact') {
+        record.addError('Select a supported comparison mode.');
+        continue;
+      } else if (definition.DataType == 'Picklist') {
         if (
           value == null ||
           value.Status != 'Active' ||
@@ -128,9 +177,6 @@ public without sharing class PwRecommendationValidator {
           continue;
         }
       } else if (NUMERIC_TYPES.contains(definition.DataType)) {
-        String questionType = String.isBlank(question.ActiveVersion?.DataType)
-          ? question.DataType
-          : question.ActiveVersion.DataType;
         if (
           record.AttributePicklistValue__c != null ||
           !String.isBlank(record.QuestionAnswerValue__c) ||
@@ -162,19 +208,21 @@ public without sharing class PwRecommendationValidator {
     String answer = String.isBlank(record.QuestionAnswerValue__c)
       ? picklistValue
       : record.QuestionAnswerValue__c;
+    List<String> keyParts = new List<String>{
+      String.valueOf(record.Product__c),
+      String.valueOf(record.AssessmentQuestion__c),
+      String.valueOf(record.AttributeDefinition__c),
+      String.valueOf(record.AttributePicklistValue__c),
+      answer
+    };
+    if (record.Comparison_Mode__c == 'Minimum_kW') {
+      keyParts.add(record.Comparison_Mode__c);
+    }
     return EncodingUtil.convertToHex(
       Crypto.generateDigest(
         'SHA-256',
         Blob.valueOf(
-          JSON.serialize(
-            new List<String>{
-              String.valueOf(record.Product__c),
-              String.valueOf(record.AssessmentQuestion__c),
-              String.valueOf(record.AttributeDefinition__c),
-              String.valueOf(record.AttributePicklistValue__c),
-              answer
-            }
-          )
+          JSON.serialize(keyParts)
         )
       )
     );

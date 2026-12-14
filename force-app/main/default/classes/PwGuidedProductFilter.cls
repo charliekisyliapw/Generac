@@ -23,6 +23,30 @@ public with sharing class PwGuidedProductFilter {
       Map<Id, Map<Id, PwEffectiveProductAttributes.Attribute>> effective = PwEffectiveProductAttributes.getForProducts(
         productIds
       );
+      Set<Id> ratingIds = new Set<Id>();
+      for (Id productId : productIds) {
+        for (List<ProductQuestionRecommendation__c> questionMappings : mappings.get(productId).values()) {
+          for (ProductQuestionRecommendation__c mapping : questionMappings) {
+            if (mapping.Comparison_Mode__c == 'Minimum_kW') {
+              PwEffectiveProductAttributes.Attribute attribute = effective.get(productId).get(mapping.AttributeDefinition__c);
+              if (attribute != null && attribute.status == 'Active') {
+                ratingIds.addAll(attribute.picklistValueIds);
+              }
+            }
+          }
+        }
+      }
+      Map<Id, Decimal> ratings = new Map<Id, Decimal>();
+      if (!ratingIds.isEmpty()) {
+        for (AttributePicklistValue rating : [
+          SELECT Id, Value FROM AttributePicklistValue WHERE Id IN :ratingIds WITH USER_MODE
+        ]) {
+          ratings.put(rating.Id, parseKilowattRating(rating.Value));
+        }
+        if (ratings.size() != ratingIds.size()) {
+          throw new AuraHandledException('A supported power rating is unavailable.');
+        }
+      }
       Set<Id> matches = new Set<Id>();
       for (Id productId : productIds) {
         Boolean productMatches = true;
@@ -36,7 +60,7 @@ public with sharing class PwGuidedProductFilter {
                 productId
               )
               .get(mapping.AttributeDefinition__c);
-            if (matchesMapping(mapping, attribute, answers.get(questionId))) {
+            if (matchesMapping(mapping, attribute, answers.get(questionId), ratings)) {
               questionMatches = true;
               break;
             }
@@ -140,7 +164,8 @@ public with sharing class PwGuidedProductFilter {
         AttributePicklistValue__c,
         AttributePicklistValue__r.Value,
         AttributePicklistValue__r.Status,
-        QuestionAnswerValue__c
+        QuestionAnswerValue__c,
+        Comparison_Mode__c
       FROM ProductQuestionRecommendation__c
       WHERE
         AssessmentQuestion__c IN :questionIds
@@ -149,9 +174,21 @@ public with sharing class PwGuidedProductFilter {
       WITH USER_MODE
     ]) {
       String type = mapping.AttributeDefinition__r.DataType;
+      Boolean minimumRating = mapping.Comparison_Mode__c == 'Minimum_kW';
+      if (minimumRating && type != 'Picklist') {
+        throw new AuraHandledException('A minimum kW recommendation must use a picklist attribute.');
+      }
+      if (minimumRating) {
+        for (String answer : filter.answers.get(mapping.AssessmentQuestion__c)) {
+          parseMinimumKilowatts(answer);
+        }
+      }
+      if (mapping.Comparison_Mode__c != null && mapping.Comparison_Mode__c != 'Exact' && !minimumRating) {
+        throw new AuraHandledException('A recommendation has an unsupported comparison mode.');
+      }
       if (
         !mapping.AttributeDefinition__r.IsActive ||
-        (type == 'Picklist' && mapping.AttributePicklistValue__r?.Status != 'Active')
+        (type == 'Picklist' && !minimumRating && mapping.AttributePicklistValue__r?.Status != 'Active')
       ) {
         continue;
       }
@@ -159,7 +196,7 @@ public with sharing class PwGuidedProductFilter {
         ? mapping.AttributePicklistValue__r?.Value
         : mapping.QuestionAnswerValue__c;
       if (
-        !NUMERIC_TYPES.contains(type) &&
+        !minimumRating && !NUMERIC_TYPES.contains(type) &&
         !filter.answers.get(mapping.AssessmentQuestion__c).contains(expected)
       ) {
         continue;
@@ -187,12 +224,24 @@ public with sharing class PwGuidedProductFilter {
   private static Boolean matchesMapping(
     ProductQuestionRecommendation__c mapping,
     PwEffectiveProductAttributes.Attribute attribute,
-    Set<String> answers
+    Set<String> answers,
+    Map<Id, Decimal> ratings
   ) {
     if (attribute == null || attribute.status != 'Active') {
       return false;
     }
     String type = mapping.AttributeDefinition__r.DataType;
+    if (mapping.Comparison_Mode__c == 'Minimum_kW') {
+      for (String answer : answers) {
+        Decimal minimum = parseMinimumKilowatts(answer);
+        for (Id ratingId : attribute.picklistValueIds) {
+          if (ratings.get(ratingId) >= minimum) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
     if (type == 'Picklist') {
       return attribute.picklistValueIds.contains(mapping.AttributePicklistValue__c);
     }
@@ -216,6 +265,33 @@ public with sharing class PwGuidedProductFilter {
       }
     }
     return false;
+  }
+
+  @TestVisible
+  private static Decimal parseMinimumKilowatts(String answer) {
+    Decimal minimum;
+    try {
+      minimum = Decimal.valueOf(answer);
+    } catch (System.TypeException e) {
+      throw new AuraHandledException('Enter a valid minimum kW output.');
+    }
+    if (minimum < 0) {
+      throw new AuraHandledException('Enter a non-negative minimum kW output.');
+    }
+    return minimum;
+  }
+
+  public static Decimal parseKilowattRating(String value) {
+    Matcher match = Pattern.compile('(?i)^\\s*(\\d+(?:\\.\\d+)?)\\s*kw\\s*$')
+      .matcher(value == null ? '' : value);
+    if (!match.matches()) {
+      throw new AuraHandledException('A supported power rating must be a number followed by kW.');
+    }
+    try {
+      return Decimal.valueOf(match.group(1));
+    } catch (System.TypeException e) {
+      throw new AuraHandledException('A supported power rating is invalid.');
+    }
   }
 
   private static Decimal parseBound(String value) {

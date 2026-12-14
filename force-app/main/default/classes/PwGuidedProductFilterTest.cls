@@ -136,6 +136,94 @@ private class PwGuidedProductFilterTest {
   }
 
   @IsTest
+  static void filtersMinimumKilowattsUsingEffectivePicklistValues() {
+    Fixture f = createFixture();
+    Product2 diesel = [SELECT BasedOnId FROM Product2 WHERE Id = :f.dieselProductId];
+    AttributePicklist choices = new AttributePicklist(
+      Name = 'Test ratings', DataType = 'Text', Status = 'Active'
+    );
+    insert choices;
+    List<AttributePicklistValue> values = new List<AttributePicklistValue>();
+    for (String rating : new List<String>{ '10', '30', '150', '300' }) {
+      values.add(new AttributePicklistValue(
+        Name = rating + ' KW', Code = 'KW_' + rating, Value = rating + ' KW',
+        Status = 'Active', PicklistId = choices.Id
+      ));
+    }
+    insert values;
+    AttributeDefinition ratingAttribute = new AttributeDefinition(
+      Name = 'Test rating', Label = 'Test rating', DeveloperName = 'Test_Rating',
+      DataType = 'Picklist', IsActive = true, PicklistId = choices.Id
+    );
+    insert ratingAttribute;
+    ProductClassificationAttr inherited = new ProductClassificationAttr(
+      Name = 'Test rating', ProductClassificationId = diesel.BasedOnId,
+      AttributeDefinitionId = ratingAttribute.Id, Status = 'Active'
+    );
+    insert inherited;
+    List<ProductAttributeDefinition> overrides = new List<ProductAttributeDefinition>{
+      new ProductAttributeDefinition(
+        Name = 'Diesel rating', Product2Id = f.dieselProductId, AttributeDefinitionId = ratingAttribute.Id,
+        ProductClassificationAttributeId = inherited.Id, Status = 'Active'
+      ),
+      new ProductAttributeDefinition(
+        Name = 'Gas rating', Product2Id = f.gasProductId, AttributeDefinitionId = ratingAttribute.Id,
+        ProductClassificationAttributeId = inherited.Id, Status = 'Active'
+      )
+    };
+    insert overrides;
+    insert new List<AttrPicklistExcludedValue>{
+      new AttrPicklistExcludedValue(Name = 'Diesel excludes 150', AttributeId = overrides[0].Id, AttributePicklistValueId = values[2].Id),
+      new AttrPicklistExcludedValue(Name = 'Diesel excludes 300', AttributeId = overrides[0].Id, AttributePicklistValueId = values[3].Id),
+      new AttrPicklistExcludedValue(Name = 'Gas excludes 10', AttributeId = overrides[1].Id, AttributePicklistValueId = values[0].Id),
+      new AttrPicklistExcludedValue(Name = 'Gas excludes 30', AttributeId = overrides[1].Id, AttributePicklistValueId = values[1].Id)
+    };
+    ProductQuestionRecommendation__c dieselMapping = mapping(f.loadQuestionId, f.dieselProductId, ratingAttribute.Id, null, null);
+    dieselMapping.Comparison_Mode__c = 'Minimum_kW';
+    ProductQuestionRecommendation__c gasMapping = mapping(f.loadQuestionId, f.gasProductId, ratingAttribute.Id, null, null);
+    gasMapping.Comparison_Mode__c = 'Minimum_kW';
+    insert new List<ProductQuestionRecommendation__c>{ dieselMapping, gasMapping };
+    Database.SaveResult duplicate = Database.insert(dieselMapping.clone(false), false);
+    System.assertEquals(false, duplicate.isSuccess());
+    ProductQuestionRecommendation__c invalid = mapping(f.fuelQuestionId, f.dieselProductId, ratingAttribute.Id, null, null);
+    invalid.Comparison_Mode__c = 'Minimum_kW';
+    System.assertEquals(false, Database.insert(invalid, false).isSuccess());
+
+    Test.startTest();
+    Map<String, Object> answers = new Map<String, Object>{ String.valueOf(f.loadQuestionId) => '30' };
+    System.assertEquals(2, products(f, answers).size(), 'An equal rating meets the minimum.');
+    answers.put(String.valueOf(f.loadQuestionId), '100');
+    List<PwPLPController.ProductCard> found = products(f, answers);
+    System.assertEquals(1, found.size());
+    System.assertEquals(f.gasProductId, found[0].Id);
+    answers.put(String.valueOf(f.loadQuestionId), '301');
+    System.assertEquals(0, products(f, answers).size());
+    insert new AttrPicklistExcludedValue(
+      Name = 'Gas excludes 300 later', AttributeId = overrides[1].Id, AttributePicklistValueId = values[3].Id
+    );
+    answers.put(String.valueOf(f.loadQuestionId), '200');
+    System.assertEquals(0, products(f, answers).size(), 'A later exclusion changes the supported ratings.');
+    Test.stopTest();
+  }
+
+  @IsTest
+  static void rejectsInvalidKilowattValues() {
+    System.assertEquals(12.5, PwGuidedProductFilter.parseKilowattRating('12.5 kW'));
+    try {
+      PwGuidedProductFilter.parseKilowattRating('150 kVA');
+      System.assert(false, 'Other units must not be interpreted as kW.');
+    } catch (AuraHandledException expected) {
+      System.assertNotEquals(null, expected);
+    }
+    try {
+      PwGuidedProductFilter.parseMinimumKilowatts('-1');
+      System.assert(false, 'A negative requirement must be rejected.');
+    } catch (AuraHandledException expected) {
+      System.assertNotEquals(null, expected);
+    }
+  }
+
+  @IsTest
   static void inheritedAttributesAndOpenNumericBounds() {
     Fixture f = createFixture();
     Product2 source = [SELECT BasedOnId FROM Product2 WHERE Id = :f.dieselProductId];

@@ -44,6 +44,15 @@ can map to number, currency, or percent attributes: the answer is compared with
 the product's effective inclusive minimum and maximum, with missing bounds
 treated as open-ended. Other attribute types cannot currently be mapped.
 
+For a minimum kW question, set Comparison Mode to **Minimum kW rating** on one
+recommendation per product and select its power-rating picklist attribute. Leave
+the picklist value and answer value blank. A product matches when any active,
+effective rating is greater than or equal to the answer. Values must be numeric
+and expressed in kW (for example `150 KW`); malformed values cause an error.
+This filters products, but does not choose a rating in the configurator.
+Unmapped products are excluded when the question is answered. Enable filtering
+on the question only after the code and mappings are ready.
+
 Mappings are checked for duplicates and against Salesforce's effective product
 attributes, including inherited attributes, overrides, and excluded picklist
 values. Effective values are also checked when filtering, so later metadata

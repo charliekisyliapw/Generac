@@ -7,6 +7,11 @@
     </fieldPermissions>
     <fieldPermissions>
         <editable>true</editable>
+        <field>ProductQuestionRecommendation__c.Comparison_Mode__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
         <field>ProductQuestionRecommendation__c.IsActive__c</field>
         <readable>true</readable>
     </fieldPermissions>
