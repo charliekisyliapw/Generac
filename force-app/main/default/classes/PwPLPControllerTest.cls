@@ -88,6 +88,64 @@ private class PwPLPControllerTest {
   }
 
   @IsTest
+  static void flaggedQuestionsRemainVisibleWithoutFilteringProducts() {
+    ProductCatalog catalog = [SELECT Id FROM ProductCatalog WHERE Name = 'Test Catalog' LIMIT 1];
+    AssessmentQuestion flagged = new AssessmentQuestion(
+      Name = 'Informational question',
+      DeveloperName = 'Informational_Question',
+      DataType = 'Select',
+      QuestionCategory = 'Demographic',
+      Do_Not_Filter_Products__c = true
+    );
+    AssessmentQuestion filtering = new AssessmentQuestion(
+      Name = 'Filtering question',
+      DeveloperName = 'Filtering_Question',
+      DataType = 'Select',
+      QuestionCategory = 'Demographic'
+    );
+    insert new List<AssessmentQuestion>{ flagged, filtering };
+    insert new List<AssessmentQuestionVersion>{
+      new AssessmentQuestionVersion(
+        Name = 'Informational version',
+        AssessmentQuestionId = flagged.Id,
+        QuestionText = 'Informational?',
+        ResponseValues = 'Yes',
+        IsActive = true
+      ),
+      new AssessmentQuestionVersion(
+        Name = 'Filtering version',
+        AssessmentQuestionId = filtering.Id,
+        QuestionText = 'Filtering?',
+        ResponseValues = 'Yes',
+        IsActive = true
+      )
+    };
+    Map<String, Object> answers = new Map<String, Object>{
+      String.valueOf(flagged.Id) => 'Yes'
+    };
+    Test.startTest();
+    Set<Id> visibleQuestionIds = new Set<Id>();
+    for (PwPLPController.GuidedQuestion question : PwPLPController.getGuidedQuestions()) {
+      visibleQuestionIds.add(question.id);
+    }
+    System.assert(visibleQuestionIds.contains(flagged.Id), 'Flagged questions must remain visible');
+    System.assertEquals(1, PwPLPController.getProducts(
+      catalog.Id, null, '100%', null, null, JSON.serialize(answers)
+    ).size(), 'A flagged answer must not restrict products');
+    answers.put(String.valueOf(filtering.Id), 'Yes');
+    System.assertEquals(0, PwPLPController.getProducts(
+      catalog.Id, null, '100%', null, null, JSON.serialize(answers)
+    ).size(), 'Unflagged answers must still filter');
+    answers.remove(String.valueOf(filtering.Id));
+    flagged.Do_Not_Filter_Products__c = false;
+    update flagged;
+    System.assertEquals(0, PwPLPController.getProducts(
+      catalog.Id, null, '100%', null, null, JSON.serialize(answers)
+    ).size(), 'Unflagging must restore filtering');
+    Test.stopTest();
+  }
+
+  @IsTest
   static void filtersProductsAndIncludesDescendants() {
     ProductCatalog catalog = [
       SELECT Id
@@ -115,6 +173,7 @@ private class PwPLPControllerTest {
       root.Id,
       '100%',
       null,
+      null,
       null
     );
     System.assertEquals(1, products.size());
@@ -127,17 +186,17 @@ private class PwPLPControllerTest {
     );
     System.assertEquals(
       0,
-      PwPLPController.getProducts(catalog.Id, root.Id, 'Inactive', null, null)
+      PwPLPController.getProducts(catalog.Id, root.Id, 'Inactive', null, null, null)
         .size()
     );
     System.assertEquals(
       0,
-      PwPLPController.getProducts(catalog.Id, root.Id, 'Foreign', null, null)
+      PwPLPController.getProducts(catalog.Id, root.Id, 'Foreign', null, null, null)
         .size()
     );
     System.assertEquals(
       25,
-      PwPLPController.getProducts(catalog.Id, child.Id, 'Match', null, null)
+      PwPLPController.getProducts(catalog.Id, child.Id, 'Match', null, null, null)
         .size()
     );
   }
@@ -167,6 +226,7 @@ private class PwPLPControllerTest {
       root.Id,
       'Match',
       null,
+      null,
       null
     );
     System.assertEquals(25, first.size());
@@ -178,13 +238,14 @@ private class PwPLPControllerTest {
       root.Id,
       'Match',
       first[23].Name,
-      first[23].Id
+      first[23].Id,
+      null
     );
     System.assertEquals(3, nextPage.size());
     System.assertEquals(first[24].Id, nextPage[0].Id);
 
     try {
-      PwPLPController.getProducts(catalog.Id, other.Id, '', null, null);
+      PwPLPController.getProducts(catalog.Id, other.Id, '', null, null, null);
       System.assert(false, 'A category from another catalog must be rejected.');
     } catch (AuraHandledException expected) {
       System.assertNotEquals(null, expected);
@@ -202,7 +263,15 @@ private class PwPLPControllerTest {
       IsActive = true
     );
     insert entry;
-    Account account = new Account(Name = 'Configurator Account');
+    Account account = new Account(
+      Name = 'Configurator Account',
+      Phone = '2625550100',
+      BillingStreet = '1 Test Way',
+      BillingCity = 'Waukesha',
+      BillingStateCode = 'WI',
+      BillingPostalCode = '53186',
+      BillingCountryCode = 'US'
+    );
     insert account;
     Opportunity opportunity = new Opportunity(
       Name = 'Configurator Opportunity',
@@ -253,5 +322,131 @@ private class PwPLPControllerTest {
     } catch (AuraHandledException expected) {
       System.assertNotEquals(null, expected);
     }
+  }
+
+  @IsTest
+  static void retrievesActiveGuidedQuestions() {
+    AssessmentQuestion active = new AssessmentQuestion(
+      Name = 'Fuel Type',
+      DeveloperName = 'Fuel_Type',
+      DataType = 'Select',
+      QuestionCategory = 'Demographic'
+    );
+    AssessmentQuestion inactive = new AssessmentQuestion(
+      Name = 'Inactive',
+      DeveloperName = 'Inactive_Question',
+      DataType = 'Text',
+      QuestionCategory = 'Demographic'
+    );
+    AssessmentQuestion anotherActive = new AssessmentQuestion(
+      Name = 'Other Active',
+      DeveloperName = 'Other_Active_Question',
+      DataType = 'Text',
+      QuestionCategory = 'Financial'
+    );
+    AssessmentQuestion unversioned = new AssessmentQuestion(
+      Name = 'Unversioned',
+      DeveloperName = 'Unversioned_Question',
+      DataType = 'Text',
+      QuestionCategory = 'Demographic'
+    );
+    insert new List<AssessmentQuestion>{
+      active,
+      inactive,
+      anotherActive,
+      unversioned
+    };
+    AssessmentQuestionVersion activeVersion = new AssessmentQuestionVersion(
+      Name = 'Fuel Type Version',
+      AssessmentQuestionId = active.Id,
+      QuestionText = 'Which fuel?',
+      ResponseValues = ' Diesel \n\n Gas\r\n  ',
+      HelpText = 'Select fuel.',
+      IsActive = true
+    );
+    insert new List<AssessmentQuestionVersion>{
+      activeVersion,
+      new AssessmentQuestionVersion(
+        Name = 'Inactive Version',
+        AssessmentQuestionId = inactive.Id,
+        QuestionText = 'Inactive?',
+        IsActive = false
+      ),
+      new AssessmentQuestionVersion(
+        Name = 'Other Active Version',
+        AssessmentQuestionId = anotherActive.Id,
+        QuestionText = 'Other?',
+        IsActive = true
+      )
+    };
+    List<PwPLPController.GuidedQuestion> questions = PwPLPController.getGuidedQuestions();
+    System.assertEquals(2, questions.size());
+    Map<Id, PwPLPController.GuidedQuestion> byId = new Map<Id, PwPLPController.GuidedQuestion>();
+    for (PwPLPController.GuidedQuestion question : questions) {
+      byId.put(question.id, question);
+    }
+    System.assert(byId.containsKey(anotherActive.Id));
+    PwPLPController.GuidedQuestion result = byId.get(active.Id);
+    System.assertNotEquals(null, result);
+    System.assertEquals(activeVersion.Id, result.activeVersionId);
+    System.assertEquals('Fuel_Type', result.developerName);
+    System.assertEquals('Which fuel?', result.label);
+    System.assertEquals('Select', result.dataType);
+    System.assertEquals('Demographic', result.category);
+    System.assertEquals('Select fuel.', result.helpText);
+    System.assertEquals(new List<String>{ 'Diesel', 'Gas' }, result.options);
+  }
+
+  @IsTest
+  static void ordersGuidedQuestionsBySequenceWithinCategory() {
+    List<AssessmentQuestion> questions = new List<AssessmentQuestion>{
+      new AssessmentQuestion(
+        Name = 'A blank',
+        DeveloperName = 'Sequence_Blank',
+        DataType = 'Text',
+        QuestionCategory = 'Demographic'
+      ),
+      new AssessmentQuestion(
+        Name = 'Z first',
+        DeveloperName = 'Sequence_First',
+        DataType = 'Text',
+        QuestionCategory = 'Demographic',
+        Sequence__c = 1
+      ),
+      new AssessmentQuestion(
+        Name = 'C tied',
+        DeveloperName = 'Sequence_Tie_C',
+        DataType = 'Text',
+        QuestionCategory = 'Demographic',
+        Sequence__c = 2
+      ),
+      new AssessmentQuestion(
+        Name = 'B tied',
+        DeveloperName = 'Sequence_Tie_B',
+        DataType = 'Text',
+        QuestionCategory = 'Demographic',
+        Sequence__c = 2
+      )
+    };
+    insert questions;
+    List<AssessmentQuestionVersion> versions = new List<AssessmentQuestionVersion>();
+    for (AssessmentQuestion question : questions) {
+      versions.add(
+        new AssessmentQuestionVersion(
+          Name = question.Name + ' Version',
+          AssessmentQuestionId = question.Id,
+          QuestionText = question.Name,
+          IsActive = true
+        )
+      );
+    }
+    insert versions;
+
+    List<PwPLPController.GuidedQuestion> result = PwPLPController.getGuidedQuestions();
+    System.assertEquals(4, result.size());
+    System.assertEquals(questions[1].Id, result[0].id);
+    System.assertEquals(questions[3].Id, result[1].id);
+    System.assertEquals(questions[2].Id, result[2].id);
+    System.assertEquals(questions[0].Id, result[3].id);
   }
 }

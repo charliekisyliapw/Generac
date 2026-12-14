@@ -21,16 +21,19 @@
                     {flowError}
                 </div>
             </template>
-            <lightning-flow
-                flow-api-name="revenue_products__DiscoverProducts"
-                flow-input-variables={flowInputVariables}
-                flow-finish-behavior="NONE"
-                onstatuschange={handleStatusChange}>
-            </lightning-flow>
+            <template for:each={flowInstances} for:item="flow">
+                <lightning-flow
+                    key={flow.key}
+                    flow-api-name="revenue_products__DiscoverProducts"
+                    flow-input-variables={flow.inputs}
+                    flow-finish-behavior="NONE"
+                    onstatuschange={handleStatusChange}>
+                </lightning-flow>
+            </template>
         </div>
         <template lwc:if={customInitialized}>
             <div hidden={isStandard}>
-                <c-pw-p-l-p-container quote-id={quoteId}></c-pw-p-l-p-container>
+                <c-pw-p-l-p-container quote-id={quoteId} default-catalog-id={defaultCatalogId}></c-pw-p-l-p-container>
             </div>
         </template>
     </template>

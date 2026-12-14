@@ -23,6 +23,75 @@ public with sharing class PwPLPController {
     ];
   }
 
+  public class GuidedQuestion {
+    @AuraEnabled
+    public Id id;
+    @AuraEnabled
+    public Id activeVersionId;
+    @AuraEnabled
+    public String developerName;
+    @AuraEnabled
+    public String label;
+    @AuraEnabled
+    public String dataType;
+    @AuraEnabled
+    public String category;
+    @AuraEnabled
+    public String helpText;
+    @AuraEnabled
+    public List<String> options;
+
+    GuidedQuestion(AssessmentQuestion question) {
+      id = question.Id;
+      activeVersionId = question.ActiveVersionId;
+      developerName = question.DeveloperName;
+      label = String.isBlank(question.ActiveVersion.QuestionText)
+        ? question.Name
+        : question.ActiveVersion.QuestionText;
+      dataType = String.isBlank(question.ActiveVersion.DataType)
+        ? question.DataType
+        : question.ActiveVersion.DataType;
+      category = question.QuestionCategory;
+      helpText = question.ActiveVersion.HelpText;
+      options = new List<String>();
+      if (question.ActiveVersion.ResponseValues != null) {
+        for (
+          String value : question.ActiveVersion.ResponseValues.split('\\r?\\n')
+        ) {
+          if (!String.isBlank(value)) {
+            options.add(value.trim());
+          }
+        }
+      }
+    }
+  }
+
+  @AuraEnabled(cacheable=true)
+  public static List<GuidedQuestion> getGuidedQuestions() {
+    List<GuidedQuestion> questions = new List<GuidedQuestion>();
+    for (AssessmentQuestion question : [
+      SELECT
+        Id,
+        Name,
+        DeveloperName,
+        DataType,
+        QuestionCategory,
+        Sequence__c,
+        ActiveVersionId,
+        ActiveVersion.QuestionText,
+        ActiveVersion.DataType,
+        ActiveVersion.ResponseValues,
+        ActiveVersion.HelpText
+      FROM AssessmentQuestion
+      WHERE ActiveVersionId != NULL AND ActiveVersion.IsActive = TRUE
+      WITH USER_MODE
+      ORDER BY QuestionCategory, Sequence__c ASC NULLS LAST, Name, Id
+    ]) {
+      questions.add(new GuidedQuestion(question));
+    }
+    return questions;
+  }
+
   public class ProductCard {
     @AuraEnabled
     public Id Id;
@@ -44,13 +113,14 @@ public with sharing class PwPLPController {
     }
   }
 
-  @AuraEnabled(cacheable=true)
+  @AuraEnabled
   public static List<ProductCard> getProducts(
     Id catalogId,
     Id categoryId,
     String searchTerm,
     String afterName,
-    Id afterId
+    Id afterId,
+    String answersJson
   ) {
     if ((afterName == null) != (afterId == null)) {
       throw new AuraHandledException('The product page cursor is invalid.');
@@ -104,42 +174,57 @@ public with sharing class PwPLPController {
       term.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') +
       '%';
     Integer fetchLimit = PAGE_SIZE + 1;
-    List<Product2> products;
-    if (afterId == null) {
-      products = [
-        SELECT Id, Name, Description, DisplayUrl, Type, ConfigureDuringSale
-        FROM Product2
-        WHERE
-          IsActive = TRUE
-          AND Name LIKE :pattern
-          AND Id IN (
-            SELECT ProductId
-            FROM ProductCategoryProduct
-            WHERE CatalogId = :catalogId AND ProductCategoryId IN :categoryIds
-          )
-        WITH USER_MODE
-        ORDER BY Name, Id
-        LIMIT :fetchLimit
-      ];
-    } else {
-      products = [
-        SELECT Id, Name, Description, DisplayUrl, Type, ConfigureDuringSale
-        FROM Product2
-        WHERE
-          IsActive = TRUE
-          AND Name LIKE :pattern
-          AND (Name > :afterName
-          OR (Name = :afterName
-          AND Id > :afterId))
-          AND Id IN (
-            SELECT ProductId
-            FROM ProductCategoryProduct
-            WHERE CatalogId = :catalogId AND ProductCategoryId IN :categoryIds
-          )
-        WITH USER_MODE
-        ORDER BY Name, Id
-        LIMIT :fetchLimit
-      ];
+    PwGuidedProductFilter.Filter filter = PwGuidedProductFilter.fromJson(
+      answersJson
+    );
+    Boolean filtering = !filter.answers.isEmpty();
+    Set<Id> candidates = filter.candidateIds();
+    if (filtering && candidates.isEmpty()) {
+      return new List<ProductCard>();
+    }
+    List<Product2> products = new List<Product2>();
+    String cursorName = afterName;
+    Id cursorId = afterId;
+    while (products.size() < fetchLimit) {
+      String query =
+        'SELECT Id, Name, Description, DisplayUrl, Type, ConfigureDuringSale' +
+        ' FROM Product2 WHERE IsActive = TRUE AND Name LIKE :pattern' +
+        ' AND Id IN (SELECT ProductId FROM ProductCategoryProduct' +
+        ' WHERE CatalogId = :catalogId AND ProductCategoryId IN :categoryIds)' +
+        (filtering ? ' AND Id IN :candidates' : '') +
+        (cursorId == null ? '' : ' AND (Name > :cursorName OR (Name = :cursorName AND Id > :cursorId))') +
+        ' ORDER BY Name, Id LIMIT :fetchLimit';
+      List<Product2> batch = Database.queryWithBinds(
+        query,
+        new Map<String, Object>{
+          'pattern' => pattern,
+          'catalogId' => catalogId,
+          'categoryIds' => categoryIds,
+          'candidates' => candidates,
+          'cursorName' => cursorName,
+          'cursorId' => cursorId,
+          'fetchLimit' => fetchLimit
+        },
+        AccessLevel.USER_MODE
+      );
+      if (batch.isEmpty()) {
+        break;
+      }
+      Set<Id> matchedIds = filtering ? filter.matchingIds(batch) : null;
+      for (Product2 product : batch) {
+        if (!filtering || matchedIds.contains(product.Id)) {
+          products.add(product);
+          if (products.size() == fetchLimit) {
+            break;
+          }
+        }
+      }
+      if (!filtering || batch.size() < fetchLimit) {
+        break;
+      }
+      Product2 last = batch[batch.size() - 1];
+      cursorName = last.Name;
+      cursorId = last.Id;
     }
     Set<Id> configurable = configurableIds(products);
     List<ProductCard> cards = new List<ProductCard>();

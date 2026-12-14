@@ -4,11 +4,13 @@ import getCatalogs from '@salesforce/apex/PwPLPController.getCatalogs';
 import getCategories from '@salesforce/apex/PwPLPController.getCategories';
 import getProducts from '@salesforce/apex/PwPLPController.getProducts';
 import getConfiguratorContext from '@salesforce/apex/PwPLPController.getConfiguratorContext';
+import getGuidedQuestions from '@salesforce/apex/PwPLPController.getGuidedQuestions';
 
 jest.mock('@salesforce/apex/PwPLPController.getCatalogs', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/PwPLPController.getCategories', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/PwPLPController.getProducts', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/PwPLPController.getConfiguratorContext', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/PwPLPController.getGuidedQuestions', () => ({ default: jest.fn() }), { virtual: true });
 
 const flush = () => Array.from({ length: 10 }).reduce((promise) => promise.then(() => {}), Promise.resolve());
 
@@ -36,6 +38,8 @@ describe('c-pw-p-l-p-container', () => {
         getCatalogs.mockResolvedValue([{ Id: 'catalog', Name: 'Generac Base' }]);
         getCategories.mockResolvedValue(categories);
         getProducts.mockResolvedValue([]);
+        getGuidedQuestions.mockReset();
+        getGuidedQuestions.mockResolvedValue([]);
     });
 
     afterEach(() => {
@@ -43,6 +47,25 @@ describe('c-pw-p-l-p-container', () => {
             document.body.removeChild(document.body.firstChild);
         }
         jest.useRealTimers();
+    });
+
+    it('uses the requested catalog and reports an unavailable default', async () => {
+        getCatalogs.mockResolvedValue([
+            { Id: 'other', Name: 'Other' },
+            { Id: 'catalog', Name: 'Generac Base' }
+        ]);
+        const element = createElement('c-pw-p-l-p-container', { is: PwPLPContainer });
+        element.defaultCatalogId = 'catalog';
+        document.body.appendChild(element);
+        await flush();
+        expect(getCategories).toHaveBeenCalledWith({ catalogId: 'catalog' });
+
+        element.defaultCatalogId = 'missing';
+        await flush();
+        expect(element.shadowRoot.querySelector('[role="alert"]').textContent).toContain('default catalog is unavailable');
+        element.defaultCatalogId = 'other';
+        await flush();
+        expect(getCategories).toHaveBeenCalledWith({ catalogId: 'other' });
     });
 
     it('keeps category filtering available when the guided panel is collapsed', async () => {
@@ -55,7 +78,11 @@ describe('c-pw-p-l-p-container', () => {
         const categoryFilter = element.shadowRoot.querySelector('[data-id="category-filter"]');
         expect(panel.hidden).toBe(false);
         expect(toggle.getAttribute('aria-controls')).toBe(panel.id);
-        expect(panel.textContent).toContain('not connected yet');
+        expect(panel.textContent).toContain('No active guided selling questions');
+        const scrollRegion = panel.querySelector('.guided-body');
+        expect(scrollRegion.getAttribute('role')).toBe('region');
+        expect(scrollRegion.getAttribute('tabindex')).toBe('0');
+        expect(scrollRegion.getAttribute('aria-label')).toBe('Guided selling questions');
         expect(categoryFilter.options).toEqual([
             { label: 'All categories', value: 'all' },
             { label: 'Generators', value: 'root' },
@@ -78,6 +105,97 @@ describe('c-pw-p-l-p-container', () => {
         expect(toggle.getAttribute('aria-expanded')).toBe('true');
     });
 
+    it('renders, captures, and clears answers while preserving catalog filters', async () => {
+        getGuidedQuestions.mockResolvedValue([
+            { id: 'q-text', label: 'Site name', dataType: 'Text', category: 'Demographic', helpText: 'Enter the site.', options: [] },
+            { id: 'q-check', label: 'Existing site?', dataType: 'Checkbox', category: 'Demographic', options: [] },
+            { id: 'q-select', label: 'Fuel', dataType: 'Select', category: 'Financial', options: ['Diesel', 'Gas'] },
+            { id: 'q-radio', label: 'Phase', dataType: 'RadioGroup', category: 'Financial', options: ['One', 'Three'] },
+            { id: 'q-multi', label: 'Options', dataType: 'Multiselect', category: 'Financial', options: ['A', 'B'] },
+            { id: 'q-area', label: 'Details', dataType: 'TextArea', category: 'Financial', options: [] },
+            { id: 'q-number', label: 'Load', dataType: 'Decimal', category: 'Financial', options: [] },
+            { id: 'q-other', label: 'Upload', dataType: 'File', category: 'Financial', options: [] }
+        ]);
+        const element = createElement('c-pw-p-l-p-container', { is: PwPLPContainer });
+        document.body.appendChild(element);
+        await flush();
+        expect(getGuidedQuestions).toHaveBeenCalledWith();
+        const panel = element.shadowRoot.querySelector('.guided-panel');
+        expect(panel.querySelectorAll('.question-group')).toHaveLength(2);
+        expect(panel.textContent).toContain('Enter the site.');
+        expect(panel.textContent).toContain('not supported yet');
+        const find = (id) => panel.querySelector(`[data-question-id="${id}"]`);
+        const select = find('q-select');
+        expect(select.tagName).toBe('LIGHTNING-SELECT');
+        expect(select.label).toBe('Fuel');
+        expect(select.options).toEqual([
+            { label: 'Clear selection', value: '' },
+            { label: 'Diesel', value: 'Diesel' },
+            { label: 'Gas', value: 'Gas' }
+        ]);
+        expect(find('q-number').type).toBe('number');
+        find('q-text').value = 'Test site';
+        find('q-text').dispatchEvent(new CustomEvent('change'));
+        find('q-check').checked = true;
+        find('q-check').dispatchEvent(new CustomEvent('change'));
+        find('q-select').dispatchEvent(new CustomEvent('change', { detail: { value: 'Diesel' } }));
+        find('q-radio').dispatchEvent(new CustomEvent('change', { detail: { value: 'Three' } }));
+        find('q-multi').dispatchEvent(new CustomEvent('change', { detail: { value: ['A', 'B'] } }));
+        find('q-area').value = 'Test details';
+        find('q-area').dispatchEvent(new CustomEvent('change'));
+        await flush();
+        element.shadowRoot.querySelector('[data-id="category-filter"]').dispatchEvent(
+            new CustomEvent('change', { detail: { value: 'child' } })
+        );
+        element.shadowRoot.querySelector('.guided-toggle').click();
+        element.shadowRoot.querySelector('.guided-toggle').click();
+        await flush();
+        expect(find('q-text').value).toBe('Test site');
+        expect(find('q-check').checked).toBe(true);
+        expect(find('q-select').value).toBe('Diesel');
+        expect(find('q-radio').value).toBe('Three');
+        expect(find('q-multi').value).toEqual(['A', 'B']);
+        expect(find('q-area').value).toBe('Test details');
+        expect(getGuidedQuestions).toHaveBeenCalledTimes(1);
+        find('q-select').dispatchEvent(new CustomEvent('change', { detail: { value: '' } }));
+        await flush();
+        expect(find('q-select').value).toBe('');
+        find('q-select').dispatchEvent(new CustomEvent('change', { detail: { value: 'Gas' } }));
+        await flush();
+        expect(find('q-select').value).toBe('Gas');
+        panel.querySelector('lightning-button').click();
+        await flush();
+        expect(find('q-text').value).toBeFalsy();
+        expect(find('q-check').checked).toBe(false);
+        expect(find('q-select').value).toBeFalsy();
+        expect(find('q-radio').value).toBeFalsy();
+        expect(find('q-multi').value).toEqual([]);
+        expect(find('q-area').value).toBeFalsy();
+    });
+
+    it('shows guided loading, empty and error states and ignores stale responses', async () => {
+        let resolveOld;
+        getGuidedQuestions
+            .mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }))
+            .mockResolvedValueOnce([])
+            .mockRejectedValueOnce({ body: { message: 'No access to questions.' } });
+        const element = createElement('c-pw-p-l-p-container', { is: PwPLPContainer });
+        document.body.appendChild(element);
+        await flush();
+        expect(element.shadowRoot.querySelector('.guided-loading')).not.toBeNull();
+        document.body.removeChild(element);
+        document.body.appendChild(element);
+        await flush();
+        expect(element.shadowRoot.querySelector('.guided-panel').textContent).toContain('No active guided selling questions');
+        resolveOld([{ id: 'stale', label: 'Stale question', dataType: 'Text', options: [] }]);
+        await flush();
+        expect(element.shadowRoot.querySelector('.guided-panel').textContent).not.toContain('Stale question');
+        document.body.removeChild(element);
+        document.body.appendChild(element);
+        await flush();
+        expect(element.shadowRoot.querySelector('.guided-panel [role="alert"]').textContent).toContain('No access to questions.');
+    });
+
     it('loads categories and product details with safe images and fallbacks', async () => {
         getProducts.mockResolvedValue([
             product('1', 'Diesel', 'https://example.com/product.png'),
@@ -92,7 +210,8 @@ describe('c-pw-p-l-p-container', () => {
             categoryId: null,
             searchTerm: '',
             afterName: null,
-            afterId: null
+            afterId: null,
+            answersJson: '{}'
         });
         expect(element.shadowRoot.querySelector('[data-id="category-filter"]').options).toHaveLength(3);
         expect(element.shadowRoot.querySelectorAll('.product-card')).toHaveLength(2);
@@ -102,6 +221,37 @@ describe('c-pw-p-l-p-container', () => {
         element.shadowRoot.querySelector('img').dispatchEvent(new CustomEvent('error'));
         await flush();
         expect(element.shadowRoot.querySelectorAll('.product-image lightning-icon')).toHaveLength(2);
+    });
+
+    it('refreshes products for answers and clearing, discarding stale responses', async () => {
+        getGuidedQuestions.mockResolvedValue([
+            { id: 'q-fuel', label: 'Fuel', dataType: 'Select', options: ['Diesel', 'Gas'] }
+        ]);
+        getProducts.mockResolvedValueOnce([product('all', 'All products', null)]);
+        let resolveOld;
+        getProducts.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }));
+        getProducts.mockResolvedValueOnce([product('gas', 'Gas product', null)]);
+        getProducts.mockResolvedValueOnce([product('all', 'All products', null)]);
+        const element = createElement('c-pw-p-l-p-container', { is: PwPLPContainer });
+        document.body.appendChild(element);
+        await flush();
+        const select = element.shadowRoot.querySelector('[data-question-id="q-fuel"]');
+        select.dispatchEvent(new CustomEvent('change', { detail: { value: 'Diesel' } }));
+        expect(getProducts.mock.calls.at(-1)[0]).toMatchObject({
+            answersJson: '{"q-fuel":"Diesel"}',
+            afterName: null,
+            afterId: null
+        });
+        select.dispatchEvent(new CustomEvent('change', { detail: { value: 'Gas' } }));
+        await flush();
+        resolveOld([product('diesel', 'Stale diesel', null)]);
+        await flush();
+        expect(element.shadowRoot.querySelector('.product-card').textContent).toContain('Gas product');
+        expect(element.shadowRoot.textContent).not.toContain('Stale diesel');
+        element.shadowRoot.querySelector('.guided-panel lightning-button').click();
+        await flush();
+        expect(getProducts.mock.calls.at(-1)[0].answersJson).toBe('{}');
+        expect(element.shadowRoot.querySelector('.product-card').textContent).toContain('All products');
     });
 
     it('filters by category and debounces name searches', async () => {

@@ -79,6 +79,9 @@ h1 {
     background: #fff;
     border: 1px solid #dce8ed;
     border-radius: 0.75rem;
+    display: flex;
+    flex-direction: column;
+    max-height: min(42rem, max(16rem, 65vh));
     overflow: hidden;
 }
 
@@ -89,6 +92,7 @@ h1 {
 .guided-heading {
     background: #173c50;
     color: #fff;
+    flex: none;
     padding: 1.25rem;
 }
 
@@ -112,6 +116,8 @@ h1 {
 }
 
 .guided-body {
+    min-height: 0;
+    overflow-y: auto;
     padding: 1rem;
 }
 
@@ -125,14 +131,48 @@ h1 {
     padding: 1.2rem;
 }
 
-.guided-empty lightning-icon {
-    --slds-c-icon-color-foreground-default: #416b7d;
+.guided-loading {
+    min-height: 3rem;
+    position: relative;
 }
 
-.guided-empty-title {
+.question-help,
+.question-unsupported {
+    color: #526570;
+    font-size: 0.8125rem;
+    line-height: 1.45;
+}
+
+.question-group {
+    border-top: 1px solid #dce8ed;
+    margin: 1rem 0;
+    padding-top: 1rem;
+}
+
+.question-group h3 {
+    color: #173c50;
+    font-size: 0.9rem;
+    font-weight: 700;
+}
+
+.guided-question {
+    margin-top: 0.9rem;
+    overflow-wrap: anywhere;
+}
+
+.guided-body:focus-visible {
+    outline: 2px solid #0176d3;
+    outline-offset: -2px;
+}
+
+.question-label {
     color: #173c50;
     font-weight: 700;
-    margin: 0.75rem 0 0.3rem;
+}
+
+.question-help,
+.question-unsupported {
+    margin-top: 0.35rem;
 }
 
 .toolbar {
@@ -179,7 +219,7 @@ h1 {
 .product-grid {
     display: grid;
     gap: 1.1rem;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
 }
 
 .product-card {

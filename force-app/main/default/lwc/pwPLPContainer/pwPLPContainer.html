@@ -46,14 +46,78 @@
                     <h2 id="guided-title">Guided Selling</h2>
                     <p>Use questions to help narrow down the right products.</p>
                 </div>
-                <div class="guided-body">
-                    <div class="guided-empty">
-                        <lightning-icon icon-name="utility:questions_and_answers" size="small"
-                            alternative-text="">
-                        </lightning-icon>
-                        <p class="guided-empty-title">Questions will appear here</p>
-                        <p>Guided selling is not connected yet. You can still browse products.</p>
-                    </div>
+                <div class="guided-body" role="region" aria-label="Guided selling questions" tabindex="0">
+                    <template lwc:if={guidedLoading}>
+                        <div class="guided-loading" role="status">
+                            <lightning-spinner alternative-text="Loading guided selling questions"
+                                size="small"></lightning-spinner>
+                        </div>
+                    </template>
+                    <template lwc:if={guidedError}>
+                        <div class="error" role="alert">{guidedError}</div>
+                    </template>
+                    <template lwc:if={guidedEmpty}>
+                        <p class="guided-empty">No active guided selling questions are available.</p>
+                    </template>
+                    <template lwc:if={hasGuidedQuestions}>
+                        <template for:each={guidedGroups} for:item="group">
+                            <section key={group.category} class="question-group">
+                                <h3>{group.category}</h3>
+                                <template for:each={group.questions} for:item="question">
+                                    <div key={question.id} class="guided-question">
+                                        <template lwc:if={question.isInput}>
+                                            <lightning-input
+                                                data-question-id={question.id}
+                                                data-kind={question.inputType}
+                                                type={question.inputType}
+                                                label={question.label}
+                                                step={question.step}
+                                                value={question.value}
+                                                checked={question.checked}
+                                                onchange={handleGuidedAnswer}>
+                                            </lightning-input>
+                                        </template>
+                                        <template lwc:elseif={question.isTextarea}>
+                                            <lightning-textarea data-question-id={question.id}
+                                                label={question.label} value={question.value}
+                                                onchange={handleGuidedAnswer}>
+                                            </lightning-textarea>
+                                        </template>
+                                        <template lwc:elseif={question.isSelect}>
+                                            <lightning-select data-question-id={question.id}
+                                                label={question.label} value={question.value}
+                                                options={question.options}
+                                                onchange={handleGuidedAnswer}>
+                                            </lightning-select>
+                                        </template>
+                                        <template lwc:elseif={question.isRadio}>
+                                            <lightning-radio-group data-question-id={question.id}
+                                                label={question.label} value={question.value}
+                                                options={question.options}
+                                                onchange={handleGuidedAnswer}>
+                                            </lightning-radio-group>
+                                        </template>
+                                        <template lwc:elseif={question.isMulti}>
+                                            <lightning-checkbox-group data-question-id={question.id}
+                                                label={question.label} value={question.value}
+                                                options={question.options}
+                                                onchange={handleGuidedAnswer}>
+                                            </lightning-checkbox-group>
+                                        </template>
+                                        <template lwc:else>
+                                            <p class="question-label">{question.label}</p>
+                                            <p class="question-unsupported">This question type or its answer choices are not supported yet.</p>
+                                        </template>
+                                        <template lwc:if={question.helpText}>
+                                            <p class="question-help">{question.helpText}</p>
+                                        </template>
+                                    </div>
+                                </template>
+                            </section>
+                        </template>
+                        <lightning-button label="Clear answers" onclick={handleClearGuidedAnswers}>
+                        </lightning-button>
+                    </template>
                 </div>
             </aside>
             <section class="results" aria-label="Product results">

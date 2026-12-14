@@ -3,9 +3,23 @@ import getCatalogs from '@salesforce/apex/PwPLPController.getCatalogs';
 import getCategories from '@salesforce/apex/PwPLPController.getCategories';
 import getProducts from '@salesforce/apex/PwPLPController.getProducts';
 import getConfiguratorContext from '@salesforce/apex/PwPLPController.getConfiguratorContext';
+import getGuidedQuestions from '@salesforce/apex/PwPLPController.getGuidedQuestions';
 
 const PAGE_SIZE = 24;
 const CONFIGURATOR_FLOW = 'Cfg_Custom_Configurator_Flow';
+const INPUT_TYPES = {
+    Checkbox: 'checkbox',
+    Currency: 'number',
+    Date: 'date',
+    DateTime: 'datetime',
+    Decimal: 'number',
+    Email: 'email',
+    Integer: 'number',
+    Telephone: 'tel',
+    Text: 'text',
+    Time: 'time',
+    URL: 'url'
+};
 
 function messageFor(error) {
     return error?.body?.message || error?.message || 'An unexpected error occurred. Contact your Salesforce administrator.';
@@ -23,6 +37,47 @@ function imageUrl(value) {
 
 export default class PwPLPContainer extends LightningElement {
     @api quoteId;
+    _defaultCatalogId;
+
+    @api
+    get defaultCatalogId() {
+        return this._defaultCatalogId;
+    }
+
+    set defaultCatalogId(value) {
+        if (value === this._defaultCatalogId) {
+            return;
+        }
+        this._defaultCatalogId = value;
+        if (!value && this.catalogs.length && !this.selectedCatalog) {
+            this.selectedCatalog = this.catalogs[0].Id;
+            this.selectedCategory = undefined;
+            this.loadCategoryAndProducts();
+            return;
+        }
+        if (value && this.catalogs.length) {
+            const catalog = this.findDefaultCatalog();
+            if (!catalog) {
+                this.catalogRequest += 1;
+                this.productRequest += 1;
+                this.selectedCatalog = undefined;
+                this.categories = [];
+                this.products = [];
+                this.loading = false;
+                this.error = 'The default catalog is unavailable.';
+            } else if (catalog.Id !== this.selectedCatalog || this.error) {
+                this.selectedCatalog = catalog.Id;
+                this.selectedCategory = undefined;
+                this.loadCategoryAndProducts();
+            }
+        }
+    }
+
+    guidedQuestions = [];
+    guidedAnswers = {};
+    guidedError;
+    guidedLoading = false;
+    guidedRequest = 0;
     configuratorFlow = CONFIGURATOR_FLOW;
     configuratorInputs;
     configuringProduct;
@@ -48,6 +103,7 @@ export default class PwPLPContainer extends LightningElement {
 
     connectedCallback() {
         this.loadCatalogs();
+        this.loadGuidedQuestions();
     }
 
     renderedCallback() {
@@ -70,6 +126,7 @@ export default class PwPLPContainer extends LightningElement {
         this.catalogRequest += 1;
         this.productRequest += 1;
         this.configureRequest += 1;
+        this.guidedRequest += 1;
         this.launchingProductId = undefined;
     }
 
@@ -128,6 +185,93 @@ export default class PwPLPContainer extends LightningElement {
         return this.guidedOpen ? 'utility:chevronleft' : 'utility:chevronright';
     }
 
+    get guidedEmpty() {
+        return !this.guidedLoading && !this.guidedError && !this.guidedQuestions.length;
+    }
+
+    get hasGuidedQuestions() {
+        return this.guidedQuestions.length > 0;
+    }
+
+    get guidedGroups() {
+        const groups = new Map();
+        this.guidedQuestions.forEach((question) => {
+            const category = question.category || 'Other';
+            if (!groups.has(category)) {
+                groups.set(category, []);
+            }
+            const type = question.dataType;
+            const inputType = INPUT_TYPES[type];
+            const options = (question.options || []).map((value) => ({ label: value, value }));
+            const answer = this.guidedAnswers[question.id];
+            groups.get(category).push({
+                ...question,
+                inputType,
+                step: type === 'Integer' ? '1' : (inputType === 'number' ? 'any' : undefined),
+                isInput: Boolean(inputType),
+                isTextarea: type === 'TextArea',
+                isSelect: type === 'Select' && options.length > 0,
+                isRadio: (type === 'Radio' || type === 'RadioGroup') && options.length > 0,
+                isMulti: type === 'Multiselect' && options.length > 0,
+                options: type === 'Select' ? [{ label: 'Clear selection', value: '' }, ...options] : options,
+                value: type === 'Multiselect' ? (answer || []) : (type === 'Select' ? (answer || '') : answer),
+                checked: answer === true
+            });
+        });
+        return Array.from(groups, ([category, questions]) => ({ category, questions }));
+    }
+
+    async loadGuidedQuestions() {
+        const request = ++this.guidedRequest;
+        this.guidedLoading = true;
+        this.guidedError = undefined;
+        try {
+            const questions = await getGuidedQuestions();
+            if (request === this.guidedRequest) {
+                if (!Array.isArray(questions)) {
+                    throw new Error('The server returned an invalid question list.');
+                }
+                this.guidedQuestions = questions;
+            }
+        } catch (error) {
+            if (request === this.guidedRequest) {
+                this.guidedQuestions = [];
+                this.guidedError = `Unable to load guided selling questions: ${messageFor(error)}`;
+            }
+        } finally {
+            if (request === this.guidedRequest) {
+                this.guidedLoading = false;
+            }
+        }
+    }
+
+    handleGuidedAnswer(event) {
+        const id = event.target.dataset.questionId;
+        const value = event.target.dataset.kind === 'checkbox'
+            ? event.target.checked
+            : (event.detail?.value ?? event.target.value);
+        const answers = { ...this.guidedAnswers };
+        if (value === '' || value == null || (Array.isArray(value) && !value.length)) {
+            delete answers[id];
+        } else {
+            answers[id] = value;
+        }
+        this.guidedAnswers = answers;
+        this.refreshGuidedProducts();
+    }
+
+    handleClearGuidedAnswers() {
+        this.guidedAnswers = {};
+        this.refreshGuidedProducts();
+    }
+
+    refreshGuidedProducts() {
+        clearTimeout(this.searchTimer);
+        if (this.selectedCatalog) {
+            this.loadProducts();
+        }
+    }
+
     get isConfiguring() {
         return Boolean(this.configuratorInputs);
     }
@@ -169,6 +313,13 @@ export default class PwPLPContainer extends LightningElement {
         return !this.loading && !this.error && this.catalogs.length === 0;
     }
 
+    findDefaultCatalog() {
+        return this.catalogs.find((catalog) =>
+            catalog.Id === this.defaultCatalogId ||
+            (this.defaultCatalogId?.length === 15 && catalog.Id.slice(0, 15) === this.defaultCatalogId)
+        );
+    }
+
     async loadCatalogs() {
         const request = ++this.catalogRequest;
         this.loading = true;
@@ -179,8 +330,11 @@ export default class PwPLPContainer extends LightningElement {
                 return;
             }
             this.catalogs = catalogs;
+            if (this.defaultCatalogId && !this.findDefaultCatalog()) {
+                throw new Error('The default catalog is unavailable.');
+            }
             if (this.catalogs.length) {
-                this.selectedCatalog = this.catalogs[0].Id;
+                this.selectedCatalog = this.defaultCatalogId ? this.findDefaultCatalog().Id : this.catalogs[0].Id;
                 await this.loadCategoryAndProducts();
             } else {
                 this.loading = false;
@@ -231,7 +385,8 @@ export default class PwPLPContainer extends LightningElement {
                 categoryId: this.selectedCategory || null,
                 searchTerm: this.searchTerm,
                 afterName: last?.name || null,
-                afterId: last?.id || null
+                afterId: last?.id || null,
+                answersJson: JSON.stringify(this.guidedAnswers)
             });
             if (request !== this.productRequest) {
                 return;

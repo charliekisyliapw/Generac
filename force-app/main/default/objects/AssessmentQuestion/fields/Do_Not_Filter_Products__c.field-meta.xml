@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Do_Not_Filter_Products__c</fullName>
+    <defaultValue>false</defaultValue>
+    <description>Keep this question visible without using its answer to filter products.</description>
+    <label>Do Not Filter Products</label>
+    <type>Checkbox</type>
+</CustomField>
