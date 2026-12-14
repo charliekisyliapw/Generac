@@ -1,5 +1,90 @@
 # Generac
 
+## Product Catalog tab
+
+The `Browse Catalogs 2` quote action opens the Product Catalog tab. Its Standard
+view retains the existing embedded Salesforce Discover Products flow; the Custom
+view is a custom product listing. Switching views keeps the flow mounted so
+an in-progress interview is not intentionally restarted.
+The quote action resolves the accessible `Generac Base` catalog by name and
+adds its ID as `c__defaultCatalogId`; both views use it as their initial
+catalog. The action reports an error if that catalog is missing or ambiguous.
+
+The custom view lists active products assigned to categories in an accessible
+catalog. Selecting a category includes its descendants. It searches product names
+and does not apply quote price book, eligibility, or qualification rules. Images use `Product2.DisplayUrl`, which contains
+image URLs in the RCA test sandbox. Missing or unavailable images use a
+placeholder. External image hosts may require Salesforce CSP Trusted URL
+configuration. Category selection stays in the product toolbar independently of
+the collapsible Guided Selling panel.
+
+Guided Selling currently shows all accessible assessment questions whose current
+version is active, regardless of question-set assignment. Questions are grouped
+by category and ordered by `AssessmentQuestion.Sequence__c` within each category.
+Blank sequences appear last; ties are ordered by question name.
+
+The panel displays checkbox, text, textarea, numeric, date/time, email,
+telephone, URL, select, radio, and multiselect questions. Other types and
+choice questions without response values show an unsupported message. Answers
+remain in component memory and can be cleared; they aren't saved.
+
+Active `ProductQuestionRecommendation__c` records filter products. Matching
+answers for one question are ORed, and answered questions are ANDed. An
+unanswered question imposes no restriction. Questions with
+`AssessmentQuestion.Do_Not_Filter_Products__c` checked remain visible but their
+answers do not filter products. Other answered questions exclude
+products without a matching active mapping. Picklist mappings reference a
+supported attribute value. Enter Question Answer Value when the answer differs
+from the attribute's stored value; otherwise leave it blank. Numeric questions
+can map to number, currency, or percent attributes: the answer is compared with
+the product's effective inclusive minimum and maximum, with missing bounds
+treated as open-ended. Other attribute types cannot currently be mapped.
+
+Mappings are checked for duplicates and against Salesforce's effective product
+attributes, including inherited attributes, overrides, and excluded picklist
+values. Effective values are also checked when filtering, so later metadata
+changes can make an existing mapping stop matching. The Product Question
+Recommendation Manager permission set grants access to the object and tab.
+Salesforce clears the product lookup if a referenced product is deleted; the
+validation rule requires a product when a recommendation is saved.
+
+Configurable products show **Configure**. A product is configurable when
+`ConfigureDuringSale` is not `NotAllowed` and it is a `Bundle` or has
+`ProductAttributeDefinition` records. Configure opens the
+`Cfg_Custom_Configurator_Flow` in place of the catalog with a
+`ProductConfig.ConfiguratorContext` for a new root line: the quote, a temporary
+`ref_` line ID, and one added node with the product, the quote price book's active
+entry in the quote currency, its selling model, and list price. The product's
+active default selling model is used when configured; without a default,
+multiple matching prices are reported as ambiguous. No quote line is
+created before launch. On Data Manager's save event, the launcher submits the
+live context through Place Sales Transaction, then checks the new line and its
+root attributes before reporting success and returning to the catalog. Numeric
+attribute values are compared numerically to allow equivalent decimal formats.
+Repeated save events in the same session are ignored. If a save cannot be confirmed, check the quote before
+starting another session; refreshing or reopening is not an idempotency guard.
+Back to catalog returns with its filters, search, and loaded products intact.
+
+Deploy `PwPLPController`, `pwPLPContainer`, and the updated
+`pwFullScreenCatalog` bundle and Product Catalog Tab Access permission set
+together. Users need Apex class access and read access to ProductCatalog,
+ProductCategory, ProductCategoryProduct, Product2, ProductAttributeDefinition, AttributeDefinition,
+Quote, QuoteLineItem, QuoteLineItemAttribute, PricebookEntry, ProductSellingModel,
+ProductSellingModelOption, the fields queried by the controller, quote update access,
+and access to run the configurator flow. Guided Selling additionally requires
+read access to AssessmentQuestion, AssessmentQuestionVersion, and their queried fields,
+including the custom `AssessmentQuestion.Sequence__c` and
+`AssessmentQuestion.Do_Not_Filter_Products__c` fields.
+Filtering also requires access to the recommendation object and fields,
+AttributeDefinition, AttributePicklistValue, ProductClassification,
+ProductClassificationAttr, AttrPicklistExcludedValue, and the fields checked by
+`PwEffectiveProductAttributes`. Product Catalog Tab Access grants read access
+to recommendation records and their optional fields; access to the standard
+product metadata is managed separately. The effective-attribute resolver uses
+Salesforce's Get Multiple Product Details action (API 65.0) with pricing and
+qualification disabled. Queries run in user mode and respect sharing and
+field access.
+
 ## Salesforce DX Project: Next Steps
 
 Now that you’ve created a Salesforce DX project, what’s next? Here are some documentation resources to get you started.
