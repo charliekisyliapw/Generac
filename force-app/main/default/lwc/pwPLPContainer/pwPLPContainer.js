@@ -295,8 +295,11 @@ export default class PwPLPContainer extends NavigationMixin(LightningElement) {
             const inputType = INPUT_TYPES[type];
             const options = (question.options || []).map((value) => ({ label: value, value }));
             const answer = this.guidedAnswers[question.id];
+            const helpText = question.helpText && question.helpText.trim() ? question.helpText : undefined;
             groups.get(category).push({
                 ...question,
+                helpText,
+                groupVariant: helpText ? 'label-hidden' : 'standard',
                 inputType,
                 step: type === 'Integer' ? '1' : (inputType === 'number' ? 'any' : undefined),
                 isInput: Boolean(inputType),
@@ -517,6 +520,7 @@ export default class PwPLPContainer extends NavigationMixin(LightningElement) {
 
     handleGuidedToggle() {
         this.guidedOpen = !this.guidedOpen;
+        this.pendingFocus = '.guided-toggle';
     }
 
     handleSearch(event) {

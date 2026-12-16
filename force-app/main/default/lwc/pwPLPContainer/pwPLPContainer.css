@@ -151,6 +151,11 @@ h1 {
     outline-offset: 2px;
 }
 
+.guided-toggle_header {
+    margin-bottom: 0;
+    margin-top: 0.35rem;
+}
+
 .catalog-layout {
     align-items: start;
     display: grid;
@@ -196,12 +201,6 @@ h1 {
     margin: 0.35rem 0;
 }
 
-.guided-heading p:last-child {
-    color: #e1edf2;
-    font-size: 0.8125rem;
-    line-height: 1.5;
-}
-
 .guided-body {
     min-height: 0;
     overflow-y: auto;
@@ -223,7 +222,6 @@ h1 {
     position: relative;
 }
 
-.question-help,
 .question-unsupported {
     color: #526570;
     font-size: 0.8125rem;
@@ -257,7 +255,16 @@ h1 {
     font-weight: 700;
 }
 
-.question-help,
+.question-heading {
+    align-items: baseline;
+    display: flex;
+    gap: 0.25rem;
+}
+
+.question-heading .slds-form-element__label {
+    margin-right: 0;
+}
+
 .question-unsupported {
     margin-top: 0.35rem;
 }

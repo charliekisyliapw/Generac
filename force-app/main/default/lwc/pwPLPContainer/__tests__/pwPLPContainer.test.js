@@ -176,9 +176,11 @@ describe('c-pw-p-l-p-container', () => {
         await flush();
 
         const panel = element.shadowRoot.querySelector('.guided-panel');
-        const toggle = element.shadowRoot.querySelector('.guided-toggle');
+        let toggle = element.shadowRoot.querySelector('.guided-toggle');
         const categoryFilter = element.shadowRoot.querySelector('[data-id="category-filter"]');
-        expect(toggle.nextElementSibling).toBe(element.shadowRoot.querySelector('.catalog-layout'));
+        expect(panel.querySelector('.guided-heading .guided-toggle')).toBe(toggle);
+        expect(panel.textContent).not.toContain('Use questions to help narrow down the right products.');
+        expect(element.shadowRoot.querySelectorAll('.guided-toggle')).toHaveLength(1);
         expect(panel.hidden).toBe(false);
         expect(toggle.getAttribute('aria-controls')).toBe(panel.id);
         expect(panel.textContent).toContain('No active guided selling questions');
@@ -196,7 +198,10 @@ describe('c-pw-p-l-p-container', () => {
         const requests = getProducts.mock.calls.length;
         toggle.click();
         await flush();
+        toggle = element.shadowRoot.querySelector('.guided-toggle');
         expect(panel.hidden).toBe(true);
+        expect(toggle.nextElementSibling).toBe(element.shadowRoot.querySelector('.catalog-layout'));
+        expect(element.shadowRoot.activeElement).toBe(toggle);
         expect(toggle.getAttribute('aria-expanded')).toBe('false');
         expect(toggle.textContent).toContain('Show Guided Selling');
         expect(categoryFilter.value).toBe('child');
@@ -204,7 +209,10 @@ describe('c-pw-p-l-p-container', () => {
         expect(getProducts).toHaveBeenCalledTimes(requests);
         toggle.click();
         await flush();
+        toggle = element.shadowRoot.querySelector('.guided-toggle');
         expect(panel.hidden).toBe(false);
+        expect(panel.querySelector('.guided-heading .guided-toggle')).toBe(toggle);
+        expect(element.shadowRoot.activeElement).toBe(toggle);
         expect(toggle.getAttribute('aria-expanded')).toBe('true');
     });
 
@@ -225,9 +233,10 @@ describe('c-pw-p-l-p-container', () => {
         expect(getGuidedQuestions).toHaveBeenCalledWith();
         const panel = element.shadowRoot.querySelector('.guided-panel');
         expect(panel.querySelectorAll('.question-group')).toHaveLength(2);
-        expect(panel.textContent).toContain('Enter the site.');
         expect(panel.textContent).toContain('not supported yet');
         const find = (id) => panel.querySelector(`[data-question-id="${id}"]`);
+        expect(find('q-text').fieldLevelHelp).toBe('Enter the site.');
+        expect(find('q-check').fieldLevelHelp).toBeUndefined();
         const select = find('q-select');
         expect(select.tagName).toBe('LIGHTNING-SELECT');
         expect(select.label).toBe('Fuel');
@@ -274,6 +283,34 @@ describe('c-pw-p-l-p-container', () => {
         expect(find('q-radio').value).toBeFalsy();
         expect(find('q-multi').value).toEqual([]);
         expect(find('q-area').value).toBeFalsy();
+    });
+
+    it('shows help beside supported question labels only when help text is not blank', async () => {
+        getGuidedQuestions.mockResolvedValue([
+            { id: 'check', label: 'Existing site?', dataType: 'Checkbox', helpText: 'Checkbox help' },
+            { id: 'select', label: 'Fuel', dataType: 'Select', helpText: 'Select help', options: ['Gas'] },
+            { id: 'area', label: 'Details', dataType: 'TextArea', helpText: 'Details help' },
+            { id: 'radio', label: 'Phase', dataType: 'RadioGroup', helpText: 'Radio help', options: ['One'] },
+            { id: 'multi', label: 'Options', dataType: 'Multiselect', helpText: 'Options help', options: ['A'] },
+            { id: 'blank', label: 'Other', dataType: 'Multiselect', helpText: '  ', options: ['B'] },
+            { id: 'unsupported', label: 'Upload', dataType: 'File', helpText: 'Upload help' }
+        ]);
+        const element = createElement('c-pw-p-l-p-container', { is: PwPLPContainer });
+        document.body.appendChild(element);
+        await flush();
+        const find = (id) => element.shadowRoot.querySelector(`[data-question-id="${id}"]`);
+        expect(find('check').fieldLevelHelp).toBe('Checkbox help');
+        expect(find('select').fieldLevelHelp).toBe('Select help');
+        expect(find('area').fieldLevelHelp).toBe('Details help');
+        expect(find('radio').variant).toBe('label-hidden');
+        expect(find('radio').previousElementSibling.querySelector('lightning-helptext').content).toBe('Radio help');
+        expect(find('multi').variant).toBe('label-hidden');
+        expect(find('multi').previousElementSibling.querySelector('lightning-helptext').content).toBe('Options help');
+        expect(find('blank').variant).toBe('standard');
+        expect(find('blank').parentElement.querySelector('lightning-helptext')).toBeNull();
+        const unsupported = [...element.shadowRoot.querySelectorAll('.guided-question')]
+            .find((question) => question.textContent.includes('Upload'));
+        expect(unsupported.querySelector('lightning-helptext').content).toBe('Upload help');
     });
 
     it('shows guided loading, empty and error states and ignores stale responses', async () => {

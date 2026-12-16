@@ -15,6 +15,48 @@ import { buildLayoutTree, buildRuntimeModel, applyPendingValues, defaultLayoutFo
  * resolved for the product and sends every change back through the configurator message
  * channel, exactly like Salesforce's documented third-party configurator UI pattern.
  */
+// Data arriving this long after a change was sent counts as its answer even if the request
+// was never seen starting.
+const ANSWER_GRACE_MS = 1500;
+// Quiet period after a response before its values are trusted over the ones still showing.
+const SETTLE_MS = 400;
+
+// Queue trace, visible in the browser console with the "Verbose" level on.
+function trace(...args) {
+    // eslint-disable-next-line no-console
+    console.debug('[cfg-queue]', ...args.map((a) => (typeof a === 'object' ? JSON.stringify(a) : a)));
+}
+
+function toPendingChange(c) {
+    return { attributeId: c.attributeId, value: c.value, picklistValueId: c.picklistValueId || null, label: c.label || (c.attribute && c.attribute.label) || c.attributeId };
+}
+
+/**
+ * Checks a change queued during a request against the configuration that came back.
+ * Returns { ok, unchanged } when it can be sent (or is already in effect), { conflict } when
+ * the user has to choose again, or { notice } when the attribute can no longer be changed.
+ */
+export function checkQueuedChange(a, q) {
+    if (!a || a.hidden) return { notice: `Your change to ${(a && a.label) || 'an option'} was not applied: it is no longer available.` };
+    if (a.readOnly || a.disabled) return { notice: `Your change to ${a.label} was not applied: it can no longer be changed.` };
+    if (q.picklistValueId) {
+        const choice = (a.values || []).find((v) => v.id === q.picklistValueId);
+        if (!choice || choice.hidden || choice.disabled) {
+            return { conflict: `${choice ? '"' + choice.label + '"' : 'Your selection'} is no longer available after your previous change. Choose again.` };
+        }
+        const current = a.picklistValueId || a.selectedValueId;
+        return { ok: true, unchanged: current === q.picklistValueId };
+    }
+    if (['number', 'currency', 'percent'].includes(a.dataType) && q.value !== '' && q.value != null) {
+        const n = Number(q.value);
+        if ((a.min != null && n < a.min) || (a.max != null && n > a.max)) {
+            const range = a.min != null && a.max != null ? `between ${a.min} and ${a.max}` : a.min != null ? `at least ${a.min}` : `at most ${a.max}`;
+            return { conflict: `${q.value} is now out of range: enter a value ${range}.` };
+        }
+    }
+    return { ok: true, unchanged: String(a.value ?? '') === String(q.value ?? '') };
+}
+
 export default class CfgConfigurator extends LightningElement {
     _connected = false;
     renderedCallback() {
@@ -44,7 +86,19 @@ export default class CfgConfigurator extends LightningElement {
     @api isDesignTime;
     @api headerTitle;
     @api isConfiguratorDisabled;
-    @api isApiInProgress;
+    _isApiInProgress;
+    @api
+    get isApiInProgress() {
+        return this._isApiInProgress;
+    }
+    set isApiInProgress(v) {
+        const was = !!this._isApiInProgress;
+        this._isApiInProgress = v;
+        if (was !== !!v) trace('isApiInProgress', !!v, 'inflight', Object.keys(this.inflight || {}).length, 'queued', Object.keys(this.queued || {}).length);
+        // A request has started: whatever was sent before now is part of it.
+        if (!was && v) Object.values(this.inflight).forEach((c) => (c.started = true));
+        if (was && !v) this.onRequestFinished();
+    }
     _salesTransactionItems;
     @api
     get salesTransactionItems() {
@@ -52,6 +106,8 @@ export default class CfgConfigurator extends LightningElement {
     }
     set salesTransactionItems(value) {
         this._salesTransactionItems = value;
+        trace('input salesTransactionItems');
+        this.onServerData();
         this.scheduleGuidedHandoff();
     }
     _guidedSellingResponses;
@@ -139,7 +195,8 @@ export default class CfgConfigurator extends LightningElement {
     }
     set header(v) {
         this._header = v;
-        this.clearPending();
+        trace('input header');
+        this.onServerData();
         this.ensureLayout();
         this.scheduleGuidedHandoff();
     }
@@ -149,7 +206,8 @@ export default class CfgConfigurator extends LightningElement {
     }
     set attributeCategories(v) {
         this._attributeCategories = v;
-        this.clearPending();
+        trace('input attributeCategories');
+        this.onServerData();
         this.scheduleGuidedHandoff();
     }
     @api
@@ -170,6 +228,8 @@ export default class CfgConfigurator extends LightningElement {
     disconnectedCallback() {
         this._connected = false;
         window.removeEventListener('resize', this._onResize);
+        clearTimeout(this._inflightTimer);
+        clearTimeout(this._settleTimer);
         clearTimeout(this.guidedHandoffTimer);
         this.guidedHandoffTimer = undefined;
     }
@@ -343,9 +403,117 @@ export default class CfgConfigurator extends LightningElement {
     // ------------------------------------------------------------ model
 
     clearPending() {
-        // Only touch the tracked field when there is something to clear, so repeated input
-        // updates from the flow don't trigger extra renders.
-        if (Object.keys(this.pending).length) this.pending = {};
+        // Drops every unconfirmed value (sent and queued). Only touches the tracked field when
+        // there is something to clear, so repeated input updates don't trigger extra renders.
+        this.inflight = {};
+        this.queued = {};
+        this.refreshPending();
+    }
+
+    // ------------------------------------------------------------ change queue
+    //
+    // Inputs stay live while Data Manager is working. A change made while a request is in
+    // flight is queued (and shown straight away); when the response lands, each queued
+    // selection is checked against the new configuration. Selections that are no longer
+    // allowed are flagged on their attribute for the user to fix; the rest go to Data
+    // Manager together in one request.
+    inflight = {}; // attributeId -> change, sent and awaiting the response
+    queued = {}; // attributeId -> change, made while a request was in flight
+    conflicts = {}; // attributeId -> message; the user has to choose again
+    queueNotices = []; // queued changes that could not be applied and need no action
+    _inflightTimer;
+    _settleTimer;
+    _reconcileScheduled = false;
+
+    refreshPending() {
+        const next = { ...this.inflight, ...this.queued };
+        const cur = this.pending || {};
+        const same = Object.keys(next).length === Object.keys(cur).length && Object.keys(next).every((k) => cur[k] === next[k]);
+        if (!same) this.pending = next;
+    }
+    get awaitingResponse() {
+        return !!this._isApiInProgress || Object.keys(this.inflight).length > 0;
+    }
+    get queuedCount() {
+        return Object.keys(this.queued).length;
+    }
+    get hasConflicts() {
+        return Object.keys(this.conflicts).length > 0;
+    }
+    // Data Manager answers in pieces (header, attribute categories, line items, the busy
+    // flag) that can arrive in any order, and a piece of one response can still arrive after
+    // the next request has started. So a sent change only counts as answered once a request
+    // that started after it was sent has finished, and once the pieces of that response have
+    // stopped arriving for a moment. Until then its value keeps showing.
+    onServerData() {
+        if (this._isApiInProgress) return;
+        const now = Date.now();
+        let answered = false;
+        Object.values(this.inflight).forEach((c) => {
+            // Request never seen starting (it can be too quick to show): fall back on age.
+            if (!c.started && now - c.sentAt >= ANSWER_GRACE_MS) c.finished = true;
+            if (c.finished) answered = true;
+        });
+        if (answered) this.scheduleSettle();
+        else this.scheduleReconcile();
+    }
+    onRequestFinished() {
+        Object.values(this.inflight).forEach((c) => {
+            if (c.started) c.finished = true;
+        });
+        this.scheduleSettle();
+    }
+    scheduleSettle() {
+        clearTimeout(this._settleTimer);
+        // eslint-disable-next-line @lwc/lwc/no-async-operation
+        this._settleTimer = setTimeout(() => this.settle(), SETTLE_MS);
+    }
+    settle(all) {
+        trace('settle', all ? 'timeout' : '', 'inProgress', !!this._isApiInProgress, 'inflight', Object.values(this.inflight).map((c) => c.label + (c.finished ? ':done' : c.started ? ':started' : ':sent')));
+        if (this._isApiInProgress && !all) return;
+        const inflight = {};
+        Object.keys(this.inflight).forEach((id) => {
+            const c = this.inflight[id];
+            if (!all && !c.finished) inflight[id] = c;
+        });
+        if (Object.keys(inflight).length !== Object.keys(this.inflight).length) this.inflight = inflight;
+        if (!Object.keys(inflight).length) clearTimeout(this._inflightTimer);
+        this.refreshPending();
+        this.scheduleReconcile();
+    }
+    scheduleReconcile() {
+        if (this._reconcileScheduled) return;
+        this._reconcileScheduled = true;
+        Promise.resolve().then(() => {
+            this._reconcileScheduled = false;
+            this.reconcileQueue();
+        });
+    }
+    reconcileQueue() {
+        if (this.awaitingResponse) return;
+        const attributes = this.baseModel.attributes || {};
+        // Flags on attributes the user can no longer change can't be acted on: drop them.
+        const conflicts = { ...this.conflicts };
+        Object.keys(conflicts).forEach((id) => {
+            const a = attributes[id];
+            if (!a || a.hidden || a.readOnly || a.disabled) delete conflicts[id];
+        });
+        const ids = Object.keys(this.queued);
+        const toSend = [];
+        const notices = [];
+        ids.forEach((id) => {
+            const q = this.queued[id];
+            const verdict = checkQueuedChange(attributes[id], q);
+            if (verdict.ok && !verdict.unchanged) toSend.push(q);
+            else if (verdict.conflict) conflicts[id] = verdict.conflict;
+            else if (verdict.notice) notices.push(verdict.notice);
+        });
+        trace('reconcile', { send: toSend.map((q) => q.label), conflicts: Object.keys(conflicts).length, notices: notices.length });
+        this.queued = {};
+        this.conflicts = conflicts;
+        if (notices.length) this.queueNotices = [...this.queueNotices, ...notices];
+        if (toSend.length) this.sendChanges(toSend);
+        else this.refreshPending();
     }
 
     // The Data Manager payload is large (hundreds of KB), so the model is rebuilt only when
@@ -377,10 +545,26 @@ export default class CfgConfigurator extends LightningElement {
     get model() {
         const memo = this._memo;
         const base = this.baseModel;
-        const key = [base, this.pending, this.linkedResults];
+        const key = [base, this.pending, this.conflicts, this.linkedResults];
         if (memo.model && key.every((k, i) => k === memo.modelKey[i])) return memo.model;
         memo.modelKey = key;
-        memo.model = { ...applyPendingValues(base, clone(this.pending)), linkedResults: clone(this.linkedResults) };
+        const withValues = applyPendingValues(base, clone(this.pending));
+        const attributes = { ...withValues.attributes };
+        Object.keys(this.pending).forEach((id) => {
+            const a = attributes[id];
+            if (!a) {
+                trace('pending attribute missing from model', id);
+                return;
+            }
+            if (a.dataType === 'picklist' && this.pending[id].picklistValueId && a.selectedValueId !== this.pending[id].picklistValueId) {
+                trace('pending value not found', a.label, this.pending[id], (a.values || []).map((v) => v.id));
+            }
+            attributes[id] = { ...a, pending: true };
+        });
+        Object.keys(this.conflicts).forEach((id) => {
+            if (attributes[id]) attributes[id] = { ...attributes[id], conflict: this.conflicts[id] };
+        });
+        memo.model = { ...withValues, attributes, linkedResults: clone(this.linkedResults) };
         return memo.model;
     }
     get modelRef() {
@@ -453,7 +637,22 @@ export default class CfgConfigurator extends LightningElement {
         return !!this.isApiInProgress || this.layoutLoading || (this.initialising && !this.isDesignTime);
     }
     get busyLabel() {
-        return this.initialising || this.layoutLoading ? 'Loading configuration…' : 'Updating configuration…';
+        if (this.initialising || this.layoutLoading) return 'Loading configuration…';
+        const n = this.queuedCount;
+        return n ? `Updating configuration… ${n} more change${n === 1 ? '' : 's'} waiting` : 'Updating configuration…';
+    }
+    get showBusy() {
+        return this.busy || Object.keys(this.inflight).length > 0;
+    }
+    get conflictText() {
+        const n = Object.keys(this.conflicts).length;
+        return n === 1 ? 'One selection is no longer available. Choose again where marked.' : `${n} selections are no longer available. Choose again where marked.`;
+    }
+    get noticeRows() {
+        return this.queueNotices.map((text, i) => ({ key: 'qn' + i, text }));
+    }
+    get showNotices() {
+        return this.queueNotices.length > 0;
     }
     get hasErrors() {
         return !this.model.isValid;
@@ -468,7 +667,7 @@ export default class CfgConfigurator extends LightningElement {
         return this.layoutSettings.saveButtonLabel || 'Save';
     }
     get saveDisabled() {
-        return this.busy || this.disabled || this.hasErrors;
+        return this.busy || this.awaitingResponse || this.queuedCount > 0 || this.hasConflicts || this.disabled || this.hasErrors;
     }
 
     // ------------------------------------------------------------ changes -> RCA
@@ -478,18 +677,53 @@ export default class CfgConfigurator extends LightningElement {
         const changes = (e.detail && e.detail.changes) || [];
         if (!changes.length) return;
         changes.forEach((change) => this.manuallyChangedAttributes.add(change.attributeId));
+        // Choosing again clears the flag on that attribute.
+        const conflicts = { ...this.conflicts };
+        let cleared = false;
+        changes.forEach((c) => {
+            if (conflicts[c.attributeId]) {
+                delete conflicts[c.attributeId];
+                cleared = true;
+            }
+        });
+        if (cleared) this.conflicts = conflicts;
+        if (this.queueNotices.length) this.queueNotices = [];
         this.publishAttributeChanges(changes);
     }
 
     publishAttributeChanges(changes) {
+        if (this.awaitingResponse) {
+            // A request is in flight: hold these until its response has been checked.
+            const queued = { ...this.queued };
+            changes.forEach((c) => {
+                queued[c.attributeId] = toPendingChange(c);
+            });
+            this.queued = queued;
+            this.refreshPending();
+            trace('queued', changes.map((c) => c.label || c.attributeId));
+            return;
+        }
+        this.sendChanges(changes);
+    }
+
+    sendChanges(changes) {
         const key = this.model.rootKey || [this.currentTransactionLineId || this.transactionLineId];
-        const pending = { ...this.pending };
+        const inflight = { ...this.inflight };
+        const sentAt = Date.now();
         const data = changes.map((c) => {
-            pending[c.attributeId] = { value: c.value, picklistValueId: c.picklistValueId || null };
+            inflight[c.attributeId] = { ...toPendingChange(c), sentAt, started: false, finished: false };
             return { key, field: 'AttributeField', attributeId: c.attributeId, value: c.picklistValueId || c.value };
         });
-        this.pending = pending;
+        this.inflight = inflight;
+        this.refreshPending();
+        trace('send', data);
         publish(this.messageContext, CONFIGR_CHANNEL, { action: 'valueChanged', data });
+        // If Data Manager never answers (e.g. the change was a no-op), stop waiting.
+        clearTimeout(this._inflightTimer);
+        // eslint-disable-next-line @lwc/lwc/no-async-operation
+        this._inflightTimer = setTimeout(() => {
+            this.settle(true);
+        }, 20000);
     }
 
     // ------------------------------------------------------------ linked products

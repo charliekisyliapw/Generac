@@ -7,6 +7,16 @@
         <template lwc:if={guidedDefaultsError}>
             <p class="slds-text-color_error" role="alert">{guidedDefaultsError}</p>
         </template>
+        <template lwc:if={showNotices}>
+            <div class="cfg-msgs">
+                <template for:each={noticeRows} for:item="n">
+                    <div key={n.key} class="slds-notify slds-notify_alert slds-alert_warning cfg-msg" role="alert">
+                        <lightning-icon icon-name="utility:warning" size="x-small" class="slds-m-right_x-small"></lightning-icon>
+                        <h2>{n.text}</h2>
+                    </div>
+                </template>
+            </div>
+        </template>
         <template lwc:if={showMessages}>
             <div class="cfg-msgs">
                 <template for:each={messageRows} for:item="m">
@@ -27,9 +37,12 @@
         <template lwc:if={showFooter}>
             <div class="cfg-footer">
                 <div class="cfg-footer__status" aria-live="polite">
-                    <template lwc:if={busy}>
+                    <template lwc:if={showBusy}>
                         <span class="cfg-footer__spinner"><lightning-spinner alternative-text={busyLabel} size="small" variant="brand"></lightning-spinner></span>
                         <span class="slds-text-color_weak">{busyLabel}</span>
+                    </template>
+                    <template lwc:elseif={hasConflicts}>
+                        <span class="slds-text-color_error">{conflictText}</span>
                     </template>
                     <template lwc:elseif={hasErrors}>
                         <span class="slds-text-color_error">Resolve the errors above before saving.</span>
