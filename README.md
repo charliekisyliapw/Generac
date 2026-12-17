@@ -30,7 +30,15 @@ Blank sequences appear last; ties are ordered by question name.
 The panel displays checkbox, text, textarea, numeric, date/time, email,
 telephone, URL, select, radio, and multiselect questions. Other types and
 choice questions without response values show an unsupported message. Answers
-remain in component memory and can be cleared; they aren't saved.
+remain in component memory and can be cleared. When a configurator opens with
+answered questions, the launcher also creates a completed Assessment and one
+Assessment Question Response per answer, linked to the active question version.
+Responses are stored as text; multiselect answers are stored as a JSON array.
+Each launch creates a separate assessment, including launches later cancelled.
+Tracking failures show a warning but do not prevent configuration. The records
+are not linked to the quote, and reopening the catalog does not reload answers.
+Catalog users need create access to Assessment and Assessment Question Response,
+and read and edit access to ResponseText.
 
 `GuidedAnswerHelp__c` stores help text separately for an assessment question
 version and its exact response value. The Guided Answer Help Manager permission

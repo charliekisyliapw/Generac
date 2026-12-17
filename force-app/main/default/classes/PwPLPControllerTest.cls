@@ -604,6 +604,89 @@ private class PwPLPControllerTest {
   }
 
   @IsTest
+  static void savesGuidedResponsesWithActiveVersions() {
+    AssessmentQuestion choices = new AssessmentQuestion(
+      Name = 'Voltage',
+      DeveloperName = 'Save_Voltage',
+      DataType = 'Multiselect',
+      QuestionCategory = 'Demographic'
+    );
+    AssessmentQuestion checkbox = new AssessmentQuestion(
+      Name = 'Existing generator',
+      DeveloperName = 'Save_Existing_Generator',
+      DataType = 'Checkbox',
+      QuestionCategory = 'Demographic'
+    );
+    AssessmentQuestion text = new AssessmentQuestion(
+      Name = 'Application',
+      DeveloperName = 'Save_Application',
+      DataType = 'Text',
+      QuestionCategory = 'Demographic'
+    );
+    insert new List<AssessmentQuestion>{ choices, checkbox, text };
+    AssessmentQuestionVersion choicesVersion = new AssessmentQuestionVersion(
+      Name = 'Voltage Version', AssessmentQuestionId = choices.Id,
+      QuestionText = 'Voltage?', ResponseValues = '120 V\n240 V', IsActive = true
+    );
+    AssessmentQuestionVersion checkboxVersion = new AssessmentQuestionVersion(
+      Name = 'Generator Version', AssessmentQuestionId = checkbox.Id,
+      QuestionText = 'Existing generator?', IsActive = true
+    );
+    AssessmentQuestionVersion textVersion = new AssessmentQuestionVersion(
+      Name = 'Application Version', AssessmentQuestionId = text.Id,
+      QuestionText = 'Application?', IsActive = true
+    );
+    insert new List<AssessmentQuestionVersion>{ choicesVersion, checkboxVersion, textVersion };
+
+    Test.startTest();
+    PwPLPController.saveGuidedSellingResponses(JSON.serialize(new Map<String, Object>{
+      String.valueOf(choices.Id) => new List<String>{ '120 V', '240 V' },
+      String.valueOf(checkbox.Id) => false,
+      String.valueOf(text.Id) => 'Standby'
+    }));
+    Test.stopTest();
+
+    Assessment assessment = [SELECT Id, AssessmentStatus FROM Assessment LIMIT 1];
+    System.assertEquals('Completed', assessment.AssessmentStatus);
+    Map<Id, String> responses = new Map<Id, String>();
+    for (AssessmentQuestionResponse response : [
+      SELECT AssessmentId, AssessmentQuestionId, ResponseText
+      FROM AssessmentQuestionResponse
+      WHERE AssessmentId = :assessment.Id
+    ]) {
+      responses.put(response.AssessmentQuestionId, response.ResponseText);
+    }
+    System.assertEquals(3, responses.size());
+    System.assertEquals('["120 V","240 V"]', responses.get(choicesVersion.Id));
+    System.assertEquals('false', responses.get(checkboxVersion.Id));
+    System.assertEquals('Standby', responses.get(textVersion.Id));
+  }
+
+  @IsTest
+  static void skipsEmptyGuidedResponses() {
+    PwPLPController.saveGuidedSellingResponses('{}');
+    System.assertEquals(0, [SELECT count() FROM Assessment]);
+  }
+
+  @IsTest
+  static void rejectsInactiveGuidedQuestionsWithoutCreatingAssessment() {
+    AssessmentQuestion question = new AssessmentQuestion(
+      Name = 'Inactive', DeveloperName = 'Save_Inactive',
+      DataType = 'Text', QuestionCategory = 'Demographic'
+    );
+    insert question;
+    try {
+      PwPLPController.saveGuidedSellingResponses(
+        JSON.serialize(new Map<String, Object>{ String.valueOf(question.Id) => 'Answer' })
+      );
+      System.assert(false, 'An inactive question must be rejected.');
+    } catch (AuraHandledException expected) {
+      System.assertNotEquals(null, expected);
+    }
+    System.assertEquals(0, [SELECT count() FROM Assessment]);
+  }
+
+  @IsTest
   static void retrievesActiveGuidedQuestions() {
     AssessmentQuestion active = new AssessmentQuestion(
       Name = 'Fuel Type',

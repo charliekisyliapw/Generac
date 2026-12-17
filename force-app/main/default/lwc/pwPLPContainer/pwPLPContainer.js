@@ -1,5 +1,6 @@
 import { LightningElement, api } from 'lwc';
 import { NavigationMixin } from 'lightning/navigation';
+import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 import getCatalogs from '@salesforce/apex/PwPLPController.getCatalogs';
 import getCategories from '@salesforce/apex/PwPLPController.getCategories';
 import getProducts from '@salesforce/apex/PwPLPController.getProducts';
@@ -7,6 +8,7 @@ import getConfiguratorContext from '@salesforce/apex/PwPLPController.getConfigur
 import getGuidedAttributeDefaults from '@salesforce/apex/PwPLPController.getGuidedAttributeDefaults';
 import saveConfiguration from '@salesforce/apex/PwPLPController.saveConfiguration';
 import getGuidedQuestions from '@salesforce/apex/PwPLPController.getGuidedQuestions';
+import saveGuidedSellingResponses from '@salesforce/apex/PwPLPController.saveGuidedSellingResponses';
 import getQuoteLines from '@salesforce/apex/PwPLPController.getQuoteLines';
 
 const PAGE_SIZE = 24;
@@ -574,12 +576,13 @@ export default class PwPLPContainer extends NavigationMixin(LightningElement) {
         }
         this.launchingProductId = product.id;
         const request = ++this.configureRequest;
+        const answersJson = JSON.stringify(this.guidedAnswers);
         this.configureError = undefined;
         this.configuratorNotice = undefined;
         try {
             const defaults = await getGuidedAttributeDefaults({
                 productId: product.id,
-                answersJson: JSON.stringify(this.guidedAnswers)
+                answersJson
             });
             if (!Array.isArray(defaults)) {
                 throw new Error('The server returned invalid attribute assignments.');
@@ -603,6 +606,15 @@ export default class PwPLPContainer extends NavigationMixin(LightningElement) {
                 ];
             }
             this.pendingFocus = '[data-id="back-to-catalog"]';
+            if (answersJson !== '{}') {
+                saveGuidedSellingResponses({ answersJson }).catch((error) => {
+                    this.dispatchEvent(new ShowToastEvent({
+                        title: 'Guided selling answers were not saved',
+                        message: messageFor(error),
+                        variant: 'warning'
+                    }));
+                });
+            }
         } catch (error) {
             if (request === this.configureRequest) {
                 // eslint-disable-next-line no-console

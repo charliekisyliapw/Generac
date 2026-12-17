@@ -8,6 +8,7 @@ import getConfiguratorContext from '@salesforce/apex/PwPLPController.getConfigur
 import getGuidedAttributeDefaults from '@salesforce/apex/PwPLPController.getGuidedAttributeDefaults';
 import saveConfiguration from '@salesforce/apex/PwPLPController.saveConfiguration';
 import getGuidedQuestions from '@salesforce/apex/PwPLPController.getGuidedQuestions';
+import saveGuidedSellingResponses from '@salesforce/apex/PwPLPController.saveGuidedSellingResponses';
 import getQuoteLines from '@salesforce/apex/PwPLPController.getQuoteLines';
 
 jest.mock('@salesforce/apex/PwPLPController.getCatalogs', () => ({ default: jest.fn() }), { virtual: true });
@@ -17,6 +18,7 @@ jest.mock('@salesforce/apex/PwPLPController.getConfiguratorContext', () => ({ de
 jest.mock('@salesforce/apex/PwPLPController.getGuidedAttributeDefaults', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/PwPLPController.saveConfiguration', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/PwPLPController.getGuidedQuestions', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/PwPLPController.saveGuidedSellingResponses', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/PwPLPController.getQuoteLines', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock(
     'lightning/navigation',
@@ -64,6 +66,8 @@ describe('c-pw-p-l-p-container', () => {
         getGuidedQuestions.mockResolvedValue([]);
         getGuidedAttributeDefaults.mockReset();
         getGuidedAttributeDefaults.mockResolvedValue([]);
+        saveGuidedSellingResponses.mockReset();
+        saveGuidedSellingResponses.mockResolvedValue();
         getQuoteLines.mockReset();
         getQuoteLines.mockResolvedValue({ lines: [], totalPrice: 0, currencyCode: 'USD' });
     });
@@ -581,6 +585,9 @@ describe('c-pw-p-l-p-container', () => {
                 productId: 'bundle',
                 answersJson: '{"voltage":["120/240 V, three-phase","120/208 V, three-phase"]}'
             });
+            expect(saveGuidedSellingResponses).toHaveBeenCalledWith({
+                answersJson: '{"voltage":["120/240 V, three-phase","120/208 V, three-phase"]}'
+            });
             flow.dispatchEvent(new CustomEvent('save', {
                 detail: { transactionContextId: 'live', transactionContext: { SalesTransaction: [{ id: '0Q0000000000001' }] } }
             }));
@@ -608,6 +615,33 @@ describe('c-pw-p-l-p-container', () => {
             expect(element.shadowRoot.textContent).not.toContain('Unable to configure');
         });
 
+        it('warns if tracking fails without blocking the configurator', async () => {
+            getGuidedQuestions.mockResolvedValue([
+                { id: 'fuel', dataType: 'Text' }
+            ]);
+            getConfiguratorContext.mockResolvedValue(context);
+            let rejectTracking;
+            saveGuidedSellingResponses.mockImplementation(() => new Promise((resolve, reject) => {
+                rejectTracking = reject;
+            }));
+            const element = await mount();
+            const toast = jest.fn();
+            element.addEventListener('lightning__showtoast', toast);
+            element.shadowRoot.querySelector('[data-question-id="fuel"]')
+                .dispatchEvent(new CustomEvent('change', { detail: { value: 'Diesel' } }));
+            await flush();
+            element.shadowRoot.querySelector('.configure-button').click();
+            await flush();
+            expect(element.shadowRoot.querySelector('lightning-flow')).not.toBeNull();
+            rejectTracking({ body: { message: 'No assessment access.' } });
+            await flush();
+            expect(toast).toHaveBeenCalledTimes(1);
+            expect(toast.mock.calls[0][0].detail).toMatchObject({
+                variant: 'warning',
+                message: 'No assessment access.'
+            });
+        });
+
         it('still shows invalid mapping errors before opening the flow', async () => {
             getGuidedAttributeDefaults.mockRejectedValue({ body: { message: 'An assigned picklist value is unavailable.' } });
             getGuidedQuestions.mockResolvedValue([
@@ -620,6 +654,7 @@ describe('c-pw-p-l-p-container', () => {
             element.shadowRoot.querySelector('.configure-button').click();
             await flush();
             expect(getConfiguratorContext).not.toHaveBeenCalled();
+            expect(saveGuidedSellingResponses).not.toHaveBeenCalled();
             expect(element.shadowRoot.textContent).toContain('An assigned picklist value is unavailable.');
         });
 
@@ -647,6 +682,7 @@ describe('c-pw-p-l-p-container', () => {
             const flow = element.shadowRoot.querySelector('lightning-flow');
             expect(flow.flowApiName).toBe('Cfg_Custom_Configurator_Flow');
             expect(flow.flowInputVariables).toEqual([{ name: 'configuratorContext', type: 'Apex', value: context }]);
+            expect(saveGuidedSellingResponses).not.toHaveBeenCalled();
             expect(catalogSection(element).hidden).toBe(true);
             expect(element.shadowRoot.querySelector('.configurator-heading h1').textContent)
                 .toBe('Configure Diesel Bundle');

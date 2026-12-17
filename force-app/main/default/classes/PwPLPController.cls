@@ -116,6 +116,79 @@ public with sharing class PwPLPController {
     return questions;
   }
 
+  @AuraEnabled
+  public static void saveGuidedSellingResponses(String answersJson) {
+    if (String.isBlank(answersJson)) {
+      return;
+    }
+    Object decoded;
+    try {
+      decoded = JSON.deserializeUntyped(answersJson);
+    } catch (System.JSONException e) {
+      throw new AuraHandledException('Guided answers could not be read.');
+    }
+    if (!(decoded instanceof Map<String, Object>)) {
+      throw new AuraHandledException('Guided answers are invalid.');
+    }
+    Map<String, Object> answers = (Map<String, Object>) decoded;
+    Map<String, String> responseValues = new Map<String, String>();
+    for (String questionId : answers.keySet()) {
+      Object answer = answers.get(questionId);
+      if (answer == null) {
+        continue;
+      }
+      if (answer instanceof List<Object>) {
+        List<Object> selected = (List<Object>) answer;
+        if (selected.isEmpty()) {
+          continue;
+        }
+        for (Object value : selected) {
+          if (!(value instanceof String) || String.isBlank((String) value)) {
+            throw new AuraHandledException('A guided answer is invalid.');
+          }
+        }
+        responseValues.put(questionId, JSON.serialize(selected));
+      } else if (answer instanceof String) {
+        if (!String.isBlank((String) answer)) {
+          responseValues.put(questionId, (String) answer);
+        }
+      } else if (answer instanceof Boolean || answer instanceof Decimal || answer instanceof Integer) {
+        responseValues.put(questionId, String.valueOf(answer));
+      } else {
+        throw new AuraHandledException('A guided answer is invalid.');
+      }
+    }
+    if (responseValues.isEmpty()) {
+      return;
+    }
+
+    List<AssessmentQuestion> questions = [
+      SELECT Id, Name, ActiveVersionId
+      FROM AssessmentQuestion
+      WHERE Id IN :responseValues.keySet()
+        AND ActiveVersionId != NULL AND ActiveVersion.IsActive = TRUE
+      WITH USER_MODE
+    ];
+    if (questions.size() != responseValues.size()) {
+      throw new AuraHandledException('A guided question is unavailable or no longer active.');
+    }
+    Assessment assessment = new Assessment(
+      Name = 'Guided Selling',
+      AssessmentStatus = 'Completed'
+    );
+    insert as user assessment;
+    List<AssessmentQuestionResponse> responses = new List<AssessmentQuestionResponse>();
+    for (AssessmentQuestion question : questions) {
+      responses.add(new AssessmentQuestionResponse(
+        Name = question.Name,
+        AssessmentId = assessment.Id,
+        AssessmentQuestionId = question.ActiveVersionId,
+        ResponseText = responseValues.get(String.valueOf(question.Id))
+      ));
+    }
+    insert as user responses;
+  }
+
   public class QuoteLinesSummary {
     @AuraEnabled public Decimal totalPrice;
     @AuraEnabled public String currencyCode;
