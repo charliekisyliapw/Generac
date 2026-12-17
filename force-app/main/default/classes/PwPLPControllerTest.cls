@@ -643,19 +643,42 @@ private class PwPLPControllerTest {
       HelpText = 'Select fuel.',
       IsActive = true
     );
+    AssessmentQuestionVersion inactiveVersion = new AssessmentQuestionVersion(
+      Name = 'Inactive Version',
+      AssessmentQuestionId = inactive.Id,
+      QuestionText = 'Inactive?',
+      IsActive = false
+    );
     insert new List<AssessmentQuestionVersion>{
       activeVersion,
-      new AssessmentQuestionVersion(
-        Name = 'Inactive Version',
-        AssessmentQuestionId = inactive.Id,
-        QuestionText = 'Inactive?',
-        IsActive = false
-      ),
+      inactiveVersion,
       new AssessmentQuestionVersion(
         Name = 'Other Active Version',
         AssessmentQuestionId = anotherActive.Id,
         QuestionText = 'Other?',
         IsActive = true
+      )
+    };
+    insert new List<GuidedAnswerHelp__c>{
+      new GuidedAnswerHelp__c(
+        QuestionVersion__c = activeVersion.Id,
+        ResponseValue__c = 'Diesel',
+        HelpText__c = 'Diesel help'
+      ),
+      new GuidedAnswerHelp__c(
+        QuestionVersion__c = activeVersion.Id,
+        ResponseValue__c = 'Gas',
+        HelpText__c = ' '
+      ),
+      new GuidedAnswerHelp__c(
+        QuestionVersion__c = activeVersion.Id,
+        ResponseValue__c = 'Removed response',
+        HelpText__c = 'Stale help'
+      ),
+      new GuidedAnswerHelp__c(
+        QuestionVersion__c = inactiveVersion.Id,
+        ResponseValue__c = 'Diesel',
+        HelpText__c = 'Inactive help'
       )
     };
     List<PwPLPController.GuidedQuestion> questions = PwPLPController.getGuidedQuestions();
@@ -674,6 +697,38 @@ private class PwPLPControllerTest {
     System.assertEquals('Demographic', result.category);
     System.assertEquals('Select fuel.', result.helpText);
     System.assertEquals(new List<String>{ 'Diesel', 'Gas' }, result.options);
+    System.assertEquals(new Map<String, String>{ 'Diesel' => 'Diesel help' }, result.answerHelp);
+    System.assertEquals(0, byId.get(anotherActive.Id).answerHelp.size());
+  }
+
+  @IsTest
+  static void rejectsDuplicateAnswerHelp() {
+    AssessmentQuestion question = new AssessmentQuestion(
+      Name = 'Duplicate Help',
+      DeveloperName = 'Duplicate_Help',
+      DataType = 'Multiselect',
+      QuestionCategory = 'Demographic'
+    );
+    insert question;
+    AssessmentQuestionVersion version = new AssessmentQuestionVersion(
+      Name = 'Duplicate Help Version',
+      AssessmentQuestionId = question.Id,
+      QuestionText = 'Choose?',
+      ResponseValues = 'One',
+      IsActive = true
+    );
+    insert version;
+    insert new List<GuidedAnswerHelp__c>{
+      new GuidedAnswerHelp__c(QuestionVersion__c = version.Id, ResponseValue__c = 'One', HelpText__c = 'First'),
+      new GuidedAnswerHelp__c(QuestionVersion__c = version.Id, ResponseValue__c = 'One', HelpText__c = 'Second')
+    };
+    Boolean rejected = false;
+    try {
+      PwPLPController.getGuidedQuestions();
+    } catch (AuraHandledException e) {
+      rejected = true;
+    }
+    System.assertEquals(true, rejected, 'Duplicate answer help must be reported.');
   }
 
   @IsTest

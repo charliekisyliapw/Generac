@@ -40,6 +40,8 @@ public with sharing class PwPLPController {
     public String helpText;
     @AuraEnabled
     public List<String> options;
+    @AuraEnabled
+    public Map<String, String> answerHelp;
 
     GuidedQuestion(AssessmentQuestion question) {
       id = question.Id;
@@ -54,6 +56,7 @@ public with sharing class PwPLPController {
       category = question.QuestionCategory;
       helpText = question.ActiveVersion.HelpText;
       options = new List<String>();
+      answerHelp = new Map<String, String>();
       if (question.ActiveVersion.ResponseValues != null) {
         for (
           String value : question.ActiveVersion.ResponseValues.split('\\r?\\n')
@@ -69,6 +72,7 @@ public with sharing class PwPLPController {
   @AuraEnabled(cacheable=true)
   public static List<GuidedQuestion> getGuidedQuestions() {
     List<GuidedQuestion> questions = new List<GuidedQuestion>();
+    Map<Id, GuidedQuestion> questionsByVersion = new Map<Id, GuidedQuestion>();
     for (AssessmentQuestion question : [
       SELECT
         Id,
@@ -87,7 +91,27 @@ public with sharing class PwPLPController {
       WITH USER_MODE
       ORDER BY QuestionCategory, Sequence__c ASC NULLS LAST, Name, Id
     ]) {
-      questions.add(new GuidedQuestion(question));
+      GuidedQuestion guidedQuestion = new GuidedQuestion(question);
+      questions.add(guidedQuestion);
+      questionsByVersion.put(question.ActiveVersionId, guidedQuestion);
+    }
+    if (!questionsByVersion.isEmpty()) {
+      for (GuidedAnswerHelp__c answerHelp : [
+        SELECT QuestionVersion__c, ResponseValue__c, HelpText__c
+        FROM GuidedAnswerHelp__c
+        WHERE QuestionVersion__c IN :questionsByVersion.keySet()
+        WITH USER_MODE
+      ]) {
+        GuidedQuestion question = questionsByVersion.get(answerHelp.QuestionVersion__c);
+        if (String.isBlank(answerHelp.HelpText__c) ||
+            !question.options.contains(answerHelp.ResponseValue__c)) {
+          continue;
+        }
+        if (question.answerHelp.containsKey(answerHelp.ResponseValue__c)) {
+          throw new AuraHandledException('Duplicate guided answer help exists for a response. Contact your administrator.');
+        }
+        question.answerHelp.put(answerHelp.ResponseValue__c, answerHelp.HelpText__c);
+      }
     }
     return questions;
   }

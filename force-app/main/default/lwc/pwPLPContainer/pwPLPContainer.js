@@ -296,6 +296,11 @@ export default class PwPLPContainer extends NavigationMixin(LightningElement) {
             const options = (question.options || []).map((value) => ({ label: value, value }));
             const answer = this.guidedAnswers[question.id];
             const helpText = question.helpText && question.helpText.trim() ? question.helpText : undefined;
+            const answerOptions = options.map((option) => ({
+                ...option,
+                helpText: question.answerHelp?.[option.value]?.trim() ? question.answerHelp[option.value] : undefined,
+                checked: Array.isArray(answer) && answer.includes(option.value)
+            }));
             groups.get(category).push({
                 ...question,
                 helpText,
@@ -307,6 +312,8 @@ export default class PwPLPContainer extends NavigationMixin(LightningElement) {
                 isSelect: type === 'Select' && options.length > 0,
                 isRadio: (type === 'Radio' || type === 'RadioGroup') && options.length > 0,
                 isMulti: type === 'Multiselect' && options.length > 0,
+                hasAnswerHelp: type === 'Multiselect' && answerOptions.some((option) => option.helpText),
+                answerOptions,
                 options: type === 'Select' ? [{ label: 'Clear selection', value: '' }, ...options] : options,
                 value: type === 'Multiselect' ? (answer || []) : (type === 'Select' ? (answer || '') : answer),
                 checked: answer === true
@@ -344,6 +351,22 @@ export default class PwPLPContainer extends NavigationMixin(LightningElement) {
         const value = event.target.dataset.kind === 'checkbox'
             ? event.target.checked
             : (event.detail?.value ?? event.target.value);
+        this.setGuidedAnswer(id, value);
+    }
+
+    handleGuidedOptionChange(event) {
+        const id = event.target.dataset.questionId;
+        const selected = new Set(this.guidedAnswers[id] || []);
+        if (event.target.checked) {
+            selected.add(event.target.dataset.answer);
+        } else {
+            selected.delete(event.target.dataset.answer);
+        }
+        const question = this.guidedQuestions.find((item) => item.id === id);
+        this.setGuidedAnswer(id, question.options.filter((option) => selected.has(option)));
+    }
+
+    setGuidedAnswer(id, value) {
         const answers = { ...this.guidedAnswers };
         if (value === '' || value == null || (Array.isArray(value) && !value.length)) {
             delete answers[id];

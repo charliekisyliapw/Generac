@@ -313,6 +313,54 @@ describe('c-pw-p-l-p-container', () => {
         expect(unsupported.querySelector('lightning-helptext').content).toBe('Upload help');
     });
 
+    it('shows per-answer help and preserves multiselect answer order and clearing', async () => {
+        getGuidedQuestions.mockResolvedValue([{
+            id: 'voltage',
+            label: 'What is the required voltage?',
+            dataType: 'Multiselect',
+            helpText: 'Question help',
+            options: ['120/208 V, three-phase', '346/600 V, three-phase', 'NONE'],
+            answerHelp: {
+                '346/600 V, three-phase': 'EXAMPLE: This is for big generators',
+                NONE: ' '
+            }
+        }]);
+        const element = createElement('c-pw-p-l-p-container', { is: PwPLPContainer });
+        document.body.appendChild(element);
+        await flush();
+        const group = element.shadowRoot.querySelector('.guided-answer-group');
+        expect(group.querySelector('legend').textContent).toContain('What is the required voltage?');
+        expect(group.querySelector('legend lightning-helptext').content).toBe('Question help');
+        const rows = group.querySelectorAll('.slds-form-element__control > .guided-answer-option');
+        expect(rows).toHaveLength(3);
+        expect(rows[0].querySelector('lightning-helptext')).toBeNull();
+        expect(rows[1].querySelector('lightning-helptext').content).toBe('EXAMPLE: This is for big generators');
+        expect(rows[2].querySelector('lightning-helptext')).toBeNull();
+        const first = rows[0].querySelector('lightning-input');
+        const second = rows[1].querySelector('lightning-input');
+        second.checked = true;
+        second.dispatchEvent(new CustomEvent('change'));
+        first.checked = true;
+        first.dispatchEvent(new CustomEvent('change'));
+        await flush();
+        expect(JSON.parse(getProducts.mock.calls.at(-1)[0].answersJson)).toEqual({
+            voltage: ['120/208 V, three-phase', '346/600 V, three-phase']
+        });
+        expect(first.checked).toBe(true);
+        expect(second.checked).toBe(true);
+        second.checked = false;
+        second.dispatchEvent(new CustomEvent('change'));
+        await flush();
+        expect(JSON.parse(getProducts.mock.calls.at(-1)[0].answersJson)).toEqual({
+            voltage: ['120/208 V, three-phase']
+        });
+        element.shadowRoot.querySelector('.guided-panel lightning-button').click();
+        await flush();
+        expect(first.checked).toBe(false);
+        expect(second.checked).toBe(false);
+        expect(getProducts.mock.calls.at(-1)[0].answersJson).toBe('{}');
+    });
+
     it('shows guided loading, empty and error states and ignores stale responses', async () => {
         let resolveOld;
         getGuidedQuestions

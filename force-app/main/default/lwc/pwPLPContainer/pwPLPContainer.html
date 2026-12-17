@@ -167,18 +167,43 @@
                                             </lightning-radio-group>
                                         </template>
                                         <template lwc:elseif={question.isMulti}>
-                                            <template lwc:if={question.helpText}>
-                                                <div class="question-heading">
-                                                    <span class="slds-form-element__label">{question.label}</span>
-                                                    <lightning-helptext content={question.helpText}></lightning-helptext>
-                                                </div>
+                                            <template lwc:if={question.hasAnswerHelp}>
+                                                <fieldset class="slds-form-element guided-answer-group">
+                                                    <legend class="slds-form-element__legend slds-form-element__label">
+                                                        {question.label}
+                                                        <template lwc:if={question.helpText}>
+                                                            <lightning-helptext content={question.helpText}></lightning-helptext>
+                                                        </template>
+                                                    </legend>
+                                                    <div class="slds-form-element__control">
+                                                        <template for:each={question.answerOptions} for:item="option">
+                                                            <div class="guided-answer-option" key={option.value}>
+                                                                <lightning-input type="checkbox" label={option.label}
+                                                                    data-question-id={question.id} data-answer={option.value}
+                                                                    checked={option.checked} onchange={handleGuidedOptionChange}>
+                                                                </lightning-input>
+                                                                <template lwc:if={option.helpText}>
+                                                                    <lightning-helptext content={option.helpText}></lightning-helptext>
+                                                                </template>
+                                                            </div>
+                                                        </template>
+                                                    </div>
+                                                </fieldset>
                                             </template>
-                                            <lightning-checkbox-group data-question-id={question.id}
-                                                label={question.label} value={question.value}
-                                                variant={question.groupVariant}
-                                                options={question.options}
-                                                onchange={handleGuidedAnswer}>
-                                            </lightning-checkbox-group>
+                                            <template lwc:else>
+                                                <template lwc:if={question.helpText}>
+                                                    <div class="question-heading">
+                                                        <span class="slds-form-element__label">{question.label}</span>
+                                                        <lightning-helptext content={question.helpText}></lightning-helptext>
+                                                    </div>
+                                                </template>
+                                                <lightning-checkbox-group data-question-id={question.id}
+                                                    label={question.label} value={question.value}
+                                                    variant={question.groupVariant}
+                                                    options={question.options}
+                                                    onchange={handleGuidedAnswer}>
+                                                </lightning-checkbox-group>
+                                            </template>
                                         </template>
                                         <template lwc:else>
                                             <div class="question-heading">

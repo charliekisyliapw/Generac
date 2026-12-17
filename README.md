@@ -32,6 +32,14 @@ telephone, URL, select, radio, and multiselect questions. Other types and
 choice questions without response values show an unsupported message. Answers
 remain in component memory and can be cleared; they aren't saved.
 
+`GuidedAnswerHelp__c` stores help text separately for an assessment question
+version and its exact response value. The Guided Answer Help Manager permission
+set provides access to its records and tab. A new question version needs its own
+help records. Multiselect answers show a help icon next to responses with help
+text; other question types do not yet display per-answer help. Response values
+must match exactly, and duplicate help for the same response is reported as an
+error. Catalog users need read access through Product Catalog Tab Access.
+
 Active `ProductQuestionRecommendation__c` records filter products. Matching
 answers for one question are ORed, and answered questions are ANDed. An
 unanswered question imposes no restriction. Questions with

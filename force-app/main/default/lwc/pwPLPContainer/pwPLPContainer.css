@@ -265,6 +265,16 @@ h1 {
     margin-right: 0;
 }
 
+.guided-answer-option {
+    align-items: center;
+    display: flex;
+    gap: 0.3rem;
+}
+
+.guided-answer-option lightning-input {
+    min-width: 0;
+}
+
 .question-unsupported {
     margin-top: 0.35rem;
 }
